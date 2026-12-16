@@ -102,13 +102,6 @@ onDeactivated(() => {
 const archive = ref<HTMLElement>();
 const descend = () => archive.value?.scrollIntoView({ behavior: reducedMotion.value ? 'instant' : 'smooth' });
 
-const openLink = (link: string) => {
-    if (link) {
-        if (!link.startsWith('http')) link = 'https://' + link;
-        window.open(link, '_blank');
-    }
-};
-
 const loadArticles = async () => {
   try {
     const res = await fetch('/blogs/index.json', { cache: 'no-store' });
@@ -412,14 +405,14 @@ onUnmounted(() => quoteRequest?.abort());
         <div class="flex flex-col gap-6 w-full md:w-1/2">
           <div class="anime-fade-up">
             <p class="font-mono text-base md:text-lg text-[var(--color-text-dim)] leading-relaxed tracking-wide text-left hidden md:block">
-              Designing <span class="text-[var(--color-text)] border-b border-[var(--color-brand)] hover:text-[var(--color-brand)] transition-colors">digital ruins</span> &amp;<br>
-              building <span class="text-[var(--color-text)] border-b border-[var(--color-brand)] hover:text-[var(--color-brand)] transition-colors">holographic systems</span>.
+              Designing <span class="text-[var(--color-text)] font-medium">digital ruins</span> &amp;<br>
+              building <span class="text-[var(--color-text)] font-medium">holographic systems</span>.
             </p>
           </div>
           
           <div class="flex flex-col gap-2 anime-glitch hidden md:flex">
             <div class="text-xs sm:text-sm tracking-[0.3em] uppercase font-mono text-[var(--color-text-dim)] text-left">
-              <span class="text-[var(--color-brand)] font-bold animate-pulse">> ITERATOR: ONLINE</span><br>
+              <span class="text-[var(--color-brand)] font-bold">> ITERATOR: ONLINE</span><br>
               SYSTEM_CYCLE: 4.3.10<br>
               UPTIME_SINCE_LAST_RAIN: <span class="text-[var(--color-text)]">{{ sysUptime }}</span>
             </div>
@@ -438,7 +431,7 @@ onUnmounted(() => quoteRequest?.abort());
           >
             <div class="text-[10px] font-mono tracking-widest text-[var(--color-text-dim)] mb-2 flex justify-between">
               <span>// RECOVERED_DATA_FRAGMENT</span>
-              <span class="text-[var(--color-brand)] animate-pulse">■</span>
+              <span class="text-[var(--color-brand)]">■</span>
             </div>
             <transition name="glitch-fade" mode="out-in">
               <div :key="hitokotoText" class="w-full">
@@ -519,10 +512,10 @@ onUnmounted(() => quoteRequest?.abort());
         <!-- Identity & Modules (Scattered on Desktop) -->
         <div class="w-full md:w-[30%] flex flex-col gap-6 md:gap-8 md:mt-24 z-20 will-change-transform"
         >
-          <div class="reveal-left"><div class="cyber-glass p-1 transform md:-rotate-1 hover:rotate-0 transition-all duration-500"><MeCard /></div></div>
-          <div class="reveal-left" style="transition-delay: 100ms;"><div class="cyber-glass p-1 transform md:rotate-2 hover:rotate-0 transition-all duration-500 md:ml-[-10%]"><ClockCard /></div></div>
+          <div class="reveal-left"><div class="cyber-glass p-1 transform md:-rotate-1"><MeCard /></div></div>
+          <div class="reveal-left" style="transition-delay: 100ms;"><div class="cyber-glass p-1 transform md:rotate-2 md:ml-[-10%]"><ClockCard /></div></div>
           <div class="reveal-left" style="transition-delay: 200ms;"><div class="cyber-glass p-1 transition-all duration-500"><MusicCard class="h-full flex-grow" /></div></div>
-          <div class="reveal-left" style="transition-delay: 300ms;"><div class="cyber-glass p-1 transform md:-rotate-2 hover:rotate-0 transition-all duration-500 md:ml-[10%]"><CalendarCard class="h-full flex-grow" /></div></div>
+          <div class="reveal-left" style="transition-delay: 300ms;"><div class="cyber-glass p-1 transform md:-rotate-2 md:ml-[10%]"><CalendarCard class="h-full flex-grow" /></div></div>
         </div>
 
         <!-- Navigation & Content (Floating right side) -->
@@ -535,61 +528,61 @@ onUnmounted(() => quoteRequest?.abort());
             </div>
 
             <div class="border-b border-[var(--color-border)] pb-2 text-sm font-bold flex justify-between font-mono tracking-[0.3em] opacity-80">
-              <span><span class="animate-pulse text-[var(--color-brand)]">></span> SYS.EXPLORE</span>
+              <span><span class="text-[var(--color-brand)]">></span> SYS.EXPLORE</span>
               <span class="opacity-30">DIR_LIST</span>
             </div>
             
             <div class="flex flex-col gap-6">
               <div class="reveal-right">
-                <div class="cyber-glass p-6 md:p-10 cursor-pointer group flex flex-col md:flex-row justify-between items-start md:items-end transition-all duration-500 hover:ml-4 hover:shadow-[0_10px_30px_-10px_rgba(74,124,89,0.3)]" @click="$router.push('/works')">
+                <router-link class="cyber-glass p-6 md:p-10 cursor-pointer group flex flex-col md:flex-row justify-between items-start md:items-end transition-all duration-500 hover:translate-x-1" to="/works">
                   <div>
                     <div class="text-[10px] opacity-40 font-mono tracking-widest mb-2 group-hover:text-[var(--color-brand)] transition-colors">01 / ARCHIVE</div>
                     <div class="font-art text-2xl md:text-4xl mb-1">> Works.</div>
                     <div class="text-xs opacity-60 font-sans tracking-widest">CREATIVE PORTFOLIO</div>
                   </div>
                   <div class="text-[8px] font-mono opacity-20 group-hover:opacity-100 group-hover:text-[var(--color-brand)] transition-all mt-4 md:mt-0">
-                    HASH: 0x{{ hexCodes[0] }} <span class="animate-pulse">_</span>
+                    HASH: 0x{{ hexCodes[0] }} _
                   </div>
-                </div>
+                </router-link>
               </div>
 
               <div class="reveal-right" style="transition-delay: 100ms;">
-                <div class="cyber-glass p-6 md:p-10 cursor-pointer group flex flex-col md:flex-row justify-between items-start md:items-end transition-all duration-500 hover:ml-4 hover:shadow-[0_10px_30px_-10px_rgba(74,124,89,0.3)] md:ml-[5%]" @click="$router.push('/projects')">
+                <router-link class="cyber-glass p-6 md:p-10 cursor-pointer group flex flex-col md:flex-row justify-between items-start md:items-end transition-all duration-500 hover:translate-x-1 md:ml-[5%]" to="/projects">
                   <div>
                     <div class="text-[10px] opacity-40 font-mono tracking-widest mb-2 group-hover:text-[var(--color-brand)] transition-colors">02 / DEPLOYMENTS</div>
                     <div class="font-art text-2xl md:text-4xl mb-1">> Projects.</div>
                     <div class="text-xs opacity-60 font-sans tracking-widest">LATEST: {{ latestProject?.title?.toUpperCase() || 'NULL' }}</div>
                   </div>
                   <div class="text-[8px] font-mono opacity-20 group-hover:opacity-100 group-hover:text-[var(--color-brand)] transition-all mt-4 md:mt-0">
-                    HASH: 0x{{ hexCodes[1] }} <span class="animate-pulse">_</span>
+                    HASH: 0x{{ hexCodes[1] }} _
                   </div>
-                </div>
+                </router-link>
               </div>
 
               <div class="reveal-right" style="transition-delay: 200ms;">
-                <div class="cyber-glass p-6 md:p-10 cursor-pointer group flex flex-col md:flex-row justify-between items-start md:items-end transition-all duration-500 hover:ml-4 hover:shadow-[0_10px_30px_-10px_rgba(74,124,89,0.3)] md:ml-[10%]" @click="$router.push('/articles')">
+                <router-link class="cyber-glass p-6 md:p-10 cursor-pointer group flex flex-col md:flex-row justify-between items-start md:items-end transition-all duration-500 hover:translate-x-1 md:ml-[10%]" to="/articles">
                   <div>
                     <div class="text-[10px] opacity-40 font-mono tracking-widest mb-2 group-hover:text-[var(--color-brand)] transition-colors">03 / LOGS</div>
                     <div class="font-art text-2xl md:text-4xl mb-1">> Articles.</div>
                     <div class="text-xs opacity-60 font-sans tracking-widest">TECHNICAL & THOUGHTS</div>
                   </div>
                   <div class="text-[8px] font-mono opacity-20 group-hover:opacity-100 group-hover:text-[var(--color-brand)] transition-all mt-4 md:mt-0">
-                    HASH: 0x{{ hexCodes[2] }} <span class="animate-pulse">_</span>
+                    HASH: 0x{{ hexCodes[2] }} _
                   </div>
-                </div>
+                </router-link>
               </div>
               
               <div class="reveal-right" style="transition-delay: 300ms;">
-                <div class="cyber-glass p-6 md:p-10 cursor-pointer group flex flex-col md:flex-row justify-between items-start md:items-end transition-all duration-500 hover:ml-4 hover:shadow-[0_10px_30px_-10px_rgba(74,124,89,0.3)] md:ml-[15%]" @click="$router.push('/games')">
+                <router-link class="cyber-glass p-6 md:p-10 cursor-pointer group flex flex-col md:flex-row justify-between items-start md:items-end transition-all duration-500 hover:translate-x-1 md:ml-[15%]" to="/games">
                   <div>
                     <div class="text-[10px] opacity-40 font-mono tracking-widest mb-2 group-hover:text-[var(--color-brand)] transition-colors">04 / EXE</div>
                     <div class="font-art text-2xl md:text-4xl mb-1">> Games.</div>
                     <div class="text-xs opacity-60 font-sans tracking-widest">SIMULATIONS</div>
                   </div>
                   <div class="text-[8px] font-mono opacity-20 group-hover:opacity-100 group-hover:text-[var(--color-brand)] transition-all mt-4 md:mt-0">
-                    HASH: 0x{{ hexCodes[3] }} <span class="animate-pulse">_</span>
+                    HASH: 0x{{ hexCodes[3] }} _
                   </div>
-                </div>
+                </router-link>
               </div>
             </div>
           </div>
@@ -597,7 +590,7 @@ onUnmounted(() => quoteRequest?.abort());
           <!-- Pinned Nodes / Ancient Communications -->
           <div class="flex flex-col gap-6 mt-12">
             <div class="border-b border-[var(--color-border)] pb-2 text-sm font-bold font-mono tracking-[0.3em] opacity-80">
-              <span><span class="animate-pulse text-[var(--color-brand)]">></span> COMM_CHANNELS</span>
+              <span><span class="text-[var(--color-brand)]">></span> COMM_CHANNELS</span>
             </div>
             
             <div class="flex flex-col gap-2">
@@ -607,7 +600,7 @@ onUnmounted(() => quoteRequest?.abort());
                 class="reveal-right" 
                 :style="`transition-delay: ${index * 100}ms;`"
               >
-                <div class="cyber-glass p-5 cursor-pointer relative group transition-all duration-500 hover:pl-8 active:scale-[0.98]" @click="openLink(item.link)">
+                <a class="block cyber-glass p-5 cursor-pointer relative group transition-all duration-500 hover:translate-x-1 active:scale-[0.98]" :href="item.link.startsWith('http') ? item.link : 'https://' + item.link" target="_blank" rel="noopener noreferrer">
                   <div class="absolute left-0 top-0 w-1 h-full bg-[var(--color-brand)] opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
                   <div class="flex justify-between items-center">
                     <span class="font-art font-bold text-lg md:text-xl group-hover:text-[var(--color-brand)] transition-colors duration-300">{{ item.title }}</span>
@@ -617,7 +610,7 @@ onUnmounted(() => quoteRequest?.abort());
                     </span>
                   </div>
                   <div class="text-xs md:text-sm opacity-50 mt-1 font-sans tracking-wide">{{ item.description }}</div>
-                </div>
+                </a>
               </div>
             </div>
           </div>
@@ -625,13 +618,13 @@ onUnmounted(() => quoteRequest?.abort());
           <!-- Recent Log Highlight -->
           <div class="flex flex-col gap-6 mt-12">
             <div class="border-b border-[var(--color-border)] pb-2 text-sm font-bold font-mono tracking-[0.3em] opacity-80 text-right">
-              <span>RECENT_LOG <span class="animate-pulse text-[var(--color-brand)]"><</span></span>
+              <span>RECENT_LOG <span class="text-[var(--color-brand)]"><</span></span>
             </div>
             
             <div class="reveal">
-              <div 
-                class="cyber-glass p-8 md:p-12 cursor-pointer group text-left transition-all duration-500 hover:-translate-y-2" 
-                @click="$router.push(latestArticle ? '/article/' + latestArticle.slug : '/articles')"
+              <router-link
+                class="block cyber-glass p-8 md:p-12 cursor-pointer group text-left transition-all duration-500 hover:-translate-y-1"
+                :to="latestArticle ? '/article/' + latestArticle.slug : '/articles'"
               >
                 <div v-if="latestArticle">
                   <div class="flex justify-between items-center mb-4">
@@ -645,7 +638,7 @@ onUnmounted(() => quoteRequest?.abort());
                   </div>
                 </div>
                 <div v-else class="text-sm opacity-40 font-mono text-center py-8">NO_LOGS_FOUND_IN_DB</div>
-              </div>
+              </router-link>
             </div>
           </div>
 
@@ -679,7 +672,7 @@ onUnmounted(() => quoteRequest?.abort());
         </div>
 
         <div class="flex items-center gap-4 mt-2">
-          <div class="text-sm md:text-base font-mono tracking-[0.5em] text-[var(--color-brand)] glitch-hover cursor-pointer font-bold">
+          <div class="text-sm md:text-base font-mono tracking-[0.5em] text-[var(--color-brand)] font-bold">
             CYCLE_END
           </div>
         </div>

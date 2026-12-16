@@ -28,12 +28,10 @@ const currentTrack = computed(() => playlist[currentTrackIndex.value]!);
 const audioRef = ref<HTMLAudioElement | null>(null);
 const rootRef = ref<HTMLElement | null>(null);
 const isPlaying = ref(false);
-const progress = ref(0);
 const duration = ref(0);
 const currentTime = ref(0);
 
 // Interaction states
-const hoverVisualizerIdx = ref<number | null>(null);
 const isGlitching = ref(false);
 const displayTitle = ref(currentTrack.value.title);
 
@@ -53,12 +51,9 @@ const formatTime = (time: number) => {
   return `${mins}:${secs}`;
 };
 
-const asciiProgress = computed(() => {
-  const totalBlocks = 15;
-  const filledBlocks = Math.floor((progress.value / 100) * totalBlocks) || 0;
-  const emptyBlocks = Math.max(0, totalBlocks - filledBlocks);
-  return '[' + '█'.repeat(filledBlocks) + '░'.repeat(emptyBlocks) + ']';
-});
+const previewTime = ref<number | null>(null);
+const displayedTime = computed(() => previewTime.value ?? currentTime.value);
+const progress = computed(() => duration.value ? Math.min(100, displayedTime.value / duration.value * 100) : 0);
 
 const togglePlay = () => {
   if (!audioRef.value) return;
@@ -80,12 +75,11 @@ const togglePlay = () => {
 const onTimeUpdate = () => {
   if (!audioRef.value) return;
   currentTime.value = audioRef.value.currentTime;
-  progress.value = (audioRef.value.currentTime / audioRef.value.duration) * 100;
 };
 
 const onLoadedMetadata = () => {
   if (!audioRef.value) return;
-  duration.value = audioRef.value.duration;
+  duration.value = Number.isFinite(audioRef.value.duration) ? audioRef.value.duration : 0;
 };
 
 const onPlay = () => {
@@ -99,7 +93,6 @@ const onPlay = () => {
 };
 const onPause = () => isPlaying.value = false;
 const onEnded = () => {
-  progress.value = 0;
   currentTime.value = 0;
   nextTrack();
 };
@@ -149,19 +142,48 @@ const prevTrack = () => {
 };
 
 const playAfterChange = async () => {
-  progress.value = duration.value = currentTime.value = 0;
+  cancelSeek();
+  duration.value = currentTime.value = 0;
   await nextTick();
   audioRef.value?.play().catch(() => isPlaying.value = false);
 };
 
-const seek = (e: MouseEvent) => {
-  if (!audioRef.value || !Number.isFinite(audioRef.value.duration)) return;
-  const bar = e.currentTarget as HTMLElement;
-  const rect = bar.getBoundingClientRect();
-  const clickX = e.clientX - rect.left;
-  const percent = Math.max(0, Math.min(1, clickX / rect.width));
-  audioRef.value.currentTime = percent * audioRef.value.duration;
+const seek = (seconds: number) => {
+  if (!audioRef.value || !duration.value) return;
+  const target = Math.max(0, Math.min(seconds, duration.value));
+  audioRef.value.currentTime = target;
+  currentTime.value = target;
 };
+
+// Preview locally while scrubbing. Vertical touch scrolling cancels the pointer.
+let drag: { id: number; left: number; width: number } | null = null;
+
+function startSeek(event: PointerEvent) {
+  if (!duration.value || !event.isPrimary || event.button !== 0) return;
+  const track = event.currentTarget as HTMLElement;
+  const { left, width } = track.getBoundingClientRect();
+  track.setPointerCapture(event.pointerId);
+  drag = { id: event.pointerId, left, width };
+  previewSeek(event);
+}
+
+function previewSeek(event: PointerEvent) {
+  if (drag?.id !== event.pointerId) return;
+  const fraction = (event.clientX - drag.left) / drag.width;
+  previewTime.value = Math.max(0, Math.min(1, fraction)) * duration.value;
+}
+
+function finishSeek(event: PointerEvent) {
+  if (drag?.id !== event.pointerId) return;
+  previewSeek(event);
+  if (previewTime.value !== null) seek(previewTime.value);
+  cancelSeek();
+}
+
+function cancelSeek() {
+  drag = null;
+  previewTime.value = null;
+}
 
 const initAudioContext = () => {
   if (!audioRef.value || audioContext) return;
@@ -236,16 +258,7 @@ const triggerGlitch = () => {
   }, 1500);
 };
 
-const handleVisMouseMove = (e: MouseEvent) => {
-  const container = e.currentTarget as HTMLElement;
-  const rect = container.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const idx = Math.floor((x / rect.width) * 16);
-  hoverVisualizerIdx.value = Math.max(0, Math.min(15, idx));
-};
-const handleVisMouseLeave = () => {
-  hoverVisualizerIdx.value = null;
-};
+
 
 let fakeVisInterval: number;
 let cardObserver: IntersectionObserver | null = null;
@@ -365,9 +378,9 @@ const handleSwipe = () => {
     <audio 
       ref="audioRef" 
       :src="currentTrack.src" 
-      preload="none"
+      preload="metadata"
       @timeupdate="onTimeUpdate"
-      @loadedmetadata="onLoadedMetadata"
+      @durationchange="onLoadedMetadata"
       @play="onPlay"
       @pause="onPause"
       @ended="onEnded"
@@ -433,37 +446,37 @@ const handleSwipe = () => {
           </div>
         </div>
 
-        <!-- Interactive Visualizer -->
-        <div 
-          class="flex items-end h-8 gap-[2px] mb-3 w-full opacity-60 hover:opacity-100 transition-opacity cursor-ew-resize"
-          @mousemove="handleVisMouseMove"
-          @mouseleave="handleVisMouseLeave"
-        >
-          <div 
-            v-for="(val, idx) in visualizerBars" 
-            :key="idx"
-            class="flex-1 transition-all duration-75 relative rounded-t-sm"
-            :class="hoverVisualizerIdx !== null && Math.abs(hoverVisualizerIdx - idx) <= 1 ? 'bg-[var(--color-text)] shadow-[0_0_8px_var(--color-text)] z-10' : (isGlitching ? 'bg-white shadow-[0_0_6px_white]' : 'bg-[var(--color-brand)] shadow-[0_0_4px_var(--color-brand)]')"
-            :style="{ 
-              height: `${Math.max(4, (val * 100) + (hoverVisualizerIdx !== null ? Math.max(0, 30 - Math.abs(hoverVisualizerIdx - idx) * 15) : 0))}%`,
-              opacity: hoverVisualizerIdx !== null && Math.abs(hoverVisualizerIdx - idx) <= 2 ? 1 : (isPlaying ? 0.9 : 0.6)
-            }"
+        <!-- Spectrum -->
+        <div aria-hidden="true" class="flex items-end h-8 gap-[2px] mb-2 w-full opacity-60">
+          <div
+            v-for="(val, idx) in visualizerBars" :key="idx"
+            class="flex-1 rounded-t-sm"
+            :class="isGlitching ? 'bg-white' : 'bg-[var(--color-brand)]'"
+            :style="{ height: '100%', transformOrigin: 'bottom', transform: 'scaleY(' + Math.max(0.04, val) + ')' }"
           ></div>
         </div>
 
         <!-- Interactive Progress -->
         <div class="flex flex-col gap-1 mt-auto text-[10px]">
           <div class="flex justify-between font-mono" :class="{ 'glitch-text': isGlitching }">
-            <span class="text-[var(--color-brand)]">{{ formatTime(currentTime) }}</span>
+            <span class="text-[var(--color-brand)]">{{ formatTime(displayedTime) }}</span>
             <span class="opacity-40">{{ formatTime(duration) }}</span>
           </div>
           
-          <div 
-            class="w-full cursor-pointer opacity-80 hover:opacity-100 transition-opacity text-[10px] sm:text-xs tracking-tighter sm:tracking-widest flex items-center text-[var(--color-text)] group/progress"
-            @click="seek"
-            title="Click to Seek"
+          <div
+            class="seek-track no-cursor-snap" :class="duration ? 'cursor-pointer' : 'opacity-40'"
+            @pointerdown="startSeek" @pointermove="previewSeek" @pointerup="finishSeek"
+            @pointercancel="cancelSeek" @lostpointercapture="cancelSeek"
           >
-            <span class="group-hover/progress:text-[var(--color-brand)] transition-colors">{{ asciiProgress }}</span>
+            <span aria-hidden="true" class="seek-blocks" :style="{ '--played': progress + '%' }"></span>
+            <input
+              type="range" min="0" :max="duration || 1" step="any"
+              :value="displayedTime" :disabled="!duration"
+              aria-label="Seek" :aria-valuetext="formatTime(displayedTime) + ' / ' + formatTime(duration)"
+              @input="seek(($event.target as HTMLInputElement).valueAsNumber)"
+              @keydown.left.prevent="seek(currentTime - 5)"
+              @keydown.right.prevent="seek(currentTime + 5)"
+            />
           </div>
         </div>
 
@@ -526,6 +539,31 @@ const handleSwipe = () => {
 </template>
 
 <style scoped>
+.seek-track {
+  position: relative;
+  height: 36px;
+  touch-action: pan-y;
+  display: flex;
+  align-items: center;
+  color: var(--color-text);
+}
+.seek-track:focus-within { outline: 1px solid var(--color-brand); outline-offset: 2px; }
+.seek-track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.seek-blocks {
+  width: 100%;
+  height: 10px;
+  background: linear-gradient(to right, var(--color-brand) var(--played), #ffffff35 var(--played));
+  mask: repeating-linear-gradient(to right, black 0 calc(4% - 2px), transparent calc(4% - 2px) 4%);
+}
+
 .animate-spin-slow {
   animation: spin 4s linear infinite;
 }

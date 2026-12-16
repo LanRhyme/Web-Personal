@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import projectsData from '../data/projects.json';
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { useARGState } from '../composables/useARGState';
 import { useScrollReveal } from '../composables/useScrollReveal';
 import ParticleSymbol from '../components/ParticleSymbol.vue';
@@ -23,6 +23,8 @@ const getImageUrl = (path: string) => {
 };
 
 const { addKey, hasKey, argStarted } = useARGState();
+const solvingChord = computed(() => argStarted.value && !hasKey('CHORD_PATTERN'));
+const deploymentId = Math.random().toString(16).slice(2, 6).toUpperCase();
 const clickSequence = ref<number[]>([]);
 const isShakeActive = ref(false);
 const hoveredIndex = ref<number | null>(null);
@@ -51,6 +53,7 @@ const playSynthTone = (freq: number, duration: number, type: OscillatorType = 's
     gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
     osc.connect(gain);
     gain.connect(audioCtx.destination);
+    osc.onended = () => void audioCtx.close();
     osc.start();
     osc.stop(audioCtx.currentTime + duration);
   } catch (e) {
@@ -62,7 +65,7 @@ const playSynthTone = (freq: number, duration: number, type: OscillatorType = 's
 useScrollReveal();
 
 const handleProjectClick = (index: number) => {
-  if (argStarted.value && !hasKey('CHORD_PATTERN')) {
+  if (solvingChord.value) {
     if (projectSymbols[index] !== undefined) {
       clickSequence.value.push(index);
       playSynthTone(200 + index * 100, 0.15);
@@ -100,7 +103,7 @@ const handleProjectClick = (index: number) => {
 
     <!-- Right Side HUD Text -->
     <div class="hidden xl:block fixed right-6 top-1/2 -translate-y-1/2 hud-text-vertical tracking-[0.3em]">
-      SYS.DEPLOYMENT_NODES // 0x{{ Math.random().toString(16).substring(2, 6).toUpperCase() }}
+      SYS.DEPLOYMENT_NODES // 0x{{ deploymentId }}
     </div>
 
 
@@ -138,15 +141,28 @@ const handleProjectClick = (index: number) => {
         <div
           v-for="(project, index) in projects"
           :key="index"
-          @click="handleProjectClick(index)"
-          @mouseenter="hoveredIndex = index"
+          @mouseenter="solvingChord && (hoveredIndex = index)"
           @mouseleave="hoveredIndex = null"
-          class="cyber-glass group relative overflow-hidden flex flex-col h-full !p-0 reveal-scale transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_10px_30px_-10px_var(--color-brand)] hover:border-[var(--color-brand)] cursor-pointer"
-          :style="{ transitionDelay: `${0.1 * (index % 4)}s` }"
+          class="cyber-glass group relative overflow-hidden flex flex-col h-full !p-0 reveal-scale transition-colors duration-200"
+          :class="{ 'cursor-pointer': project.live_url || project.source_url || (solvingChord && projectSymbols[index]) }"
         >
+          <button
+            v-if="solvingChord && projectSymbols[index]"
+            type="button"
+            class="absolute inset-0 z-[15] focus-visible:outline-2 focus-visible:-outline-offset-2"
+            :aria-label="projectSymbols[index].label"
+            @click="handleProjectClick(index)"
+          ></button>
+          <a
+            v-else-if="project.live_url || project.source_url"
+            :href="project.live_url || project.source_url"
+            :aria-label="project.title + (project.live_url ? ' — Run' : ' — Source')"
+            target="_blank" rel="noopener noreferrer"
+            class="absolute inset-0 z-[15] focus-visible:outline-2 focus-visible:-outline-offset-2"
+          ></a>
           <!-- Particle Symbol Overlay (ARG active & chord card) -->
           <div 
-            v-if="argStarted && !hasKey('CHORD_PATTERN') && projectSymbols[index]"
+            v-if="solvingChord && projectSymbols[index]"
             class="absolute top-4 left-4 w-16 h-16 pointer-events-none z-30 flex flex-col items-center"
           >
             <div class="w-12 h-12 relative">
@@ -170,18 +186,18 @@ const handleProjectClick = (index: number) => {
               :src="getImageUrl(project.image)"
               :alt="project.title"
               className="w-full h-full"
-              imgClass="transition-transform duration-700 group-hover:scale-105 filter grayscale-0 md:grayscale md:group-hover:grayscale-0"
+              imgClass="transition-transform duration-700 group-hover:scale-[1.025] filter grayscale-0 md:grayscale md:group-hover:grayscale-0"
             />
             
             <!-- Overlay Actions -->
-            <div class="absolute bottom-3 right-3 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-300 flex items-center gap-2 z-20">
+            <div class="absolute bottom-3 right-3 opacity-100 md:opacity-70 md:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-300 flex items-center gap-2 z-20">
               <a
                 v-if="project.live_url"
                 :href="project.live_url"
                 target="_blank"
                 class="btn-terminal !px-3 !py-1.5 !text-[11px] md:!text-[10px] !bg-black/90 !backdrop-blur-md !border-[var(--color-brand)]/60 text-[var(--color-brand)] hover:!bg-[var(--color-brand)] hover:!text-black transition-all shadow-[0_4px_12px_rgba(0,0,0,0.8)]"
                 title="预览"
-                @click.stop
+                rel="noopener noreferrer"
               >
                 <i class="fa-solid fa-play text-[9px] mr-1"></i>[ RUN.EXE ]
               </a>
@@ -191,7 +207,7 @@ const handleProjectClick = (index: number) => {
                 target="_blank"
                 class="btn-terminal !px-3 !py-1.5 !text-[11px] md:!text-[10px] !bg-black/90 !backdrop-blur-md !border-white/30 text-white hover:!bg-white hover:!text-black transition-all shadow-[0_4px_12px_rgba(0,0,0,0.8)]"
                 title="源码"
-                @click.stop
+                rel="noopener noreferrer"
               >
                 <i class="fa-brands fa-github text-[10px] mr-1"></i>[ SOURCE ]
               </a>
@@ -203,8 +219,8 @@ const handleProjectClick = (index: number) => {
             <!-- Sticker Grid background effect -->
             <div class="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMCIvPgo8cGF0aCBkPSJNMCAwTDggOFpNOCAwTDAgOFoiIHN0cm9rZT0iIzIyMiIgc3Ryb2tlLW9wYWNpdHk9IjAuNSIgc3Ryb2tlLXdpZHRoPSIwLjUiLz4KPC9zdmc+')] opacity-10 pointer-events-none mix-blend-screen"></div>
 
-            <h3 class="text-xl md:text-2xl font-art tracking-wide text-[var(--color-text)] group-hover:text-[var(--color-brand)] transition-colors mb-3 flex items-center gap-3 glitch-hover z-10">
-              <span class="animate-pulse text-[var(--color-brand)] opacity-0 group-hover:opacity-100 transition-opacity absolute -left-4">></span>
+            <h3 class="text-xl md:text-2xl font-art tracking-wide text-[var(--color-text)] group-hover:text-[var(--color-brand)] transition-colors mb-3 flex items-center gap-3 z-10">
+              <span class="text-[var(--color-brand)] opacity-0 group-hover:opacity-100 transition-opacity absolute -left-4">></span>
               {{ project.title.toUpperCase() }}
               <span class="opacity-0 group-hover:opacity-100 transition-all duration-300 transform -translate-x-2 group-hover:translate-x-0 font-mono text-[10px] text-[var(--color-text-dim)]">_SYS</span>
             </h3>
@@ -222,7 +238,7 @@ const handleProjectClick = (index: number) => {
 
             <!-- Bottom Right Decorative Barcode/Hex -->
             <div class="absolute bottom-6 right-6 font-mono text-[8px] opacity-20 group-hover:opacity-60 transition-opacity flex flex-col items-end gap-1">
-              <div class="text-[var(--color-brand)] tracking-widest">SYS_{{ Math.random().toString(16).substring(2, 6).toUpperCase() }}</div>
+              <div class="text-[var(--color-brand)] tracking-widest">SYS_{{ deploymentId }}</div>
               <div class="flex items-end gap-[2px] text-[var(--color-text)]">
                 <div class="w-[1px] h-3 bg-current"></div><div class="w-[3px] h-3 bg-current"></div><div class="w-[2px] h-3 bg-current"></div><div class="w-[1px] h-3 bg-current"></div><div class="w-[2px] h-3 bg-current"></div>
               </div>

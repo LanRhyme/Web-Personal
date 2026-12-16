@@ -3,7 +3,7 @@ import { ref, onActivated, onDeactivated, computed } from 'vue';
 
 const now = ref(new Date());
 let timer: number | null = null;
-const isHovering = ref(false);
+const showEpoch = ref(false);
 
 const updateTime = () => {
     now.value = new Date();
@@ -31,8 +31,8 @@ const handleVisibilityChange = () => {
 };
 
 const displayTime = computed(() => {
-    if (isHovering.value) {
-        // Show UNIX timestamp when hovered
+    if (showEpoch.value) {
+        // Show UNIX timestamp when selected
         return now.value.getTime().toString();
     }
     // Normal format: HH:MM:SS:ms
@@ -58,30 +58,22 @@ onDeactivated(() => {
 </script>
 
 <template>
-  <div 
-    class="terminal-border p-3 md:p-4 font-mono flex flex-col justify-center relative overflow-hidden group cursor-crosshair transition-colors duration-300"
-    :class="isHovering ? 'bg-[var(--color-brand)] text-[var(--color-bg)]' : 'text-[var(--color-brand)]'"
-    @mouseenter="isHovering = true"
-    @mouseleave="isHovering = false"
-  >
-    <!-- Background scanline effect on hover -->
-    <div class="absolute inset-0 pointer-events-none opacity-0 group-hover:opacity-20 bg-[linear-gradient(transparent_50%,rgba(0,0,0,0.5)_50%)] bg-[length:100%_4px] transition-opacity duration-300"></div>
-
+  <div class="terminal-border p-3 md:p-4 font-mono flex flex-col justify-center relative overflow-hidden text-[var(--color-brand)]">
     <div class="flex justify-between items-center w-full mb-1 relative z-10">
-        <div class="text-[0.65rem] tracking-widest font-bold" :class="isHovering ? 'opacity-90' : 'opacity-50'">SYS.CLOCK_MODULE</div>
-        <div class="text-[0.65rem] tracking-widest font-bold" :class="isHovering ? 'opacity-90' : 'opacity-50'">
-            {{ isHovering ? 'UNIX_EPOCH' : 'LOCAL_TIME' }}
-        </div>
+        <span class="text-[0.65rem] tracking-widest font-bold opacity-60">SYS.CLOCK_MODULE</span>
+        <button type="button" class="py-2 text-[0.65rem] tracking-widest opacity-75 hover:opacity-100"
+                aria-label="Show Unix timestamp" :aria-pressed="showEpoch" @click="showEpoch = !showEpoch">
+          [ {{ showEpoch ? 'UNIX_EPOCH' : 'LOCAL_TIME' }} ⇄ ]
+        </button>
     </div>
     
     <div class="text-base sm:text-xl md:text-2xl font-bold tracking-wider sm:tracking-widest relative z-10 h-8 flex items-center whitespace-nowrap">
-        <span class="opacity-50 mr-1.5 sm:mr-2">{{ isHovering ? '*' : '>' }}</span> 
+        <span class="opacity-50 mr-1.5 sm:mr-2">{{ showEpoch ? '*' : '>' }}</span>
         {{ displayTime }}
-        <span v-if="isHovering" class="animate-pulse ml-1 text-base sm:text-lg">_</span>
     </div>
 
     <!-- Minute Progress Bar -->
-    <div class="w-full h-[2px] mt-3 relative z-10 overflow-hidden" :class="isHovering ? 'bg-black/30' : 'bg-[var(--color-brand)]/20'">
+    <div class="w-full h-[2px] mt-3 relative z-10 overflow-hidden bg-[var(--color-brand)]/20">
         <div class="h-full bg-current transition-all duration-75" :style="{ width: progress + '%' }"></div>
     </div>
   </div>
