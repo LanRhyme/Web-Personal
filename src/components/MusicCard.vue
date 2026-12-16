@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue';
+import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue';
+import { reducedMotion } from '../composables/motion';
 
 const playlist = [
   { title: '虚假世界', author: '在虚无中永存', src: '/audio/虚假世界.mp3' },
@@ -22,7 +23,7 @@ const playTrack = (idx: number) => {
 };
 
 const currentTrackIndex = ref(0);
-const currentTrack = computed(() => playlist[currentTrackIndex.value]);
+const currentTrack = computed(() => playlist[currentTrackIndex.value]!);
 
 const audioRef = ref<HTMLAudioElement | null>(null);
 const rootRef = ref<HTMLElement | null>(null);
@@ -42,7 +43,7 @@ const dotRhythm = ref(0);
 let animationId: number;
 let audioContext: AudioContext | null = null;
 let analyser: AnalyserNode | null = null;
-let dataArray: Uint8Array | null = null;
+let dataArray: Uint8Array<ArrayBuffer> | null = null;
 let source: MediaElementAudioSourceNode | null = null;
 
 const formatTime = (time: number) => {
@@ -69,7 +70,7 @@ const togglePlay = () => {
   if (isPlaying.value) {
     audioRef.value.pause();
   } else {
-    audioRef.value.play();
+    audioRef.value.play().catch(() => isPlaying.value = false);
     if (audioContext?.state === 'suspended') {
       audioContext.resume();
     }
@@ -105,6 +106,10 @@ const onEnded = () => {
 
 const isScrambling = ref(false);
 const triggerScrambleTransition = () => {
+  if (reducedMotion.value) {
+    displayTitle.value = currentTrack.value.title;
+    return;
+  }
   isScrambling.value = true;
   const chars = '!<>-_\\/[]{}—=+*^?#________';
   let iterations = 0;
@@ -114,7 +119,7 @@ const triggerScrambleTransition = () => {
   const scrambleInterval = setInterval(() => {
     displayTitle.value = targetTitle
       .split('')
-      .map((char, index) => {
+      .map((_, index) => {
         if (index < iterations / (maxIterations / targetTitle.length)) {
           return targetTitle[index];
         }
@@ -143,17 +148,14 @@ const prevTrack = () => {
   playAfterChange();
 };
 
-const playAfterChange = () => {
-  setTimeout(() => {
-    if (audioRef.value) {
-      audioRef.value.play();
-      isPlaying.value = true;
-    }
-  }, 50);
+const playAfterChange = async () => {
+  progress.value = duration.value = currentTime.value = 0;
+  await nextTick();
+  audioRef.value?.play().catch(() => isPlaying.value = false);
 };
 
 const seek = (e: MouseEvent) => {
-  if (!audioRef.value) return;
+  if (!audioRef.value || !Number.isFinite(audioRef.value.duration)) return;
   const bar = e.currentTarget as HTMLElement;
   const rect = bar.getBoundingClientRect();
   const clickX = e.clientX - rect.left;
@@ -184,7 +186,8 @@ const initAudioContext = () => {
 };
 
 const updateVisualizer = () => {
-  if (!analyser || !dataArray) return;
+  animationId = 0;
+  if (!analyser || !dataArray || document.hidden || !isCardVisible || reducedMotion.value) return;
   
   if (isPlaying.value) {
     animationId = requestAnimationFrame(updateVisualizer);
@@ -192,14 +195,14 @@ const updateVisualizer = () => {
     const newBars = [];
     const step = Math.floor(dataArray.length / 16);
     for (let i = 0; i < 16; i++) {
-      const val = dataArray[i * step] / 255;
+      const val = (dataArray[i * step] ?? 0) / 255;
       newBars.push(val);
     }
     visualizerBars.value = newBars;
     
     // Extract bass for dot rhythm
     let bassSum = 0;
-    for (let i = 0; i < 4; i++) bassSum += newBars[i];
+    for (let i = 0; i < 4; i++) bassSum += newBars[i] ?? 0;
     dotRhythm.value = bassSum / 4;
   } else {
     const hasRemaining = visualizerBars.value.some(val => val > 0.01) || dotRhythm.value > 0.01;
@@ -249,7 +252,7 @@ let cardObserver: IntersectionObserver | null = null;
 let isCardVisible = true;
 const runFakeVisualizer = () => {
   // 卡片滚出视口后不要再每秒 5 次触发组件重渲染
-  if (!isCardVisible || document.hidden) return;
+  if (!isCardVisible || document.hidden || reducedMotion.value) return;
   if (!isPlaying.value && !audioContext) {
     visualizerBars.value = visualizerBars.value.map(() => Math.random() * 0.3);
     dotRhythm.value = Math.random() * 0.3;
@@ -257,7 +260,7 @@ const runFakeVisualizer = () => {
 };
 
 const handleVisibilityChange = () => {
-  if (document.hidden) {
+  if (document.hidden || !isCardVisible || reducedMotion.value) {
     if (animationId) {
       cancelAnimationFrame(animationId);
       animationId = 0;
@@ -269,6 +272,8 @@ const handleVisibilityChange = () => {
   }
 };
 
+watch(reducedMotion, handleVisibilityChange);
+
 onMounted(() => {
   displayTitle.value = currentTrack.value.title;
   fakeVisInterval = window.setInterval(runFakeVisualizer, 200);
@@ -276,7 +281,8 @@ onMounted(() => {
 
   if (typeof IntersectionObserver !== 'undefined' && rootRef.value) {
     cardObserver = new IntersectionObserver(([entry]) => {
-      isCardVisible = entry.isIntersecting;
+      isCardVisible = !!entry?.isIntersecting;
+      handleVisibilityChange();
     }, { threshold: 0.05 });
     cardObserver.observe(rootRef.value);
   }
@@ -330,11 +336,11 @@ let touchStartY = 0;
 let touchEndY = 0;
 
 const handleTouchStart = (e: TouchEvent) => {
-  touchStartY = e.changedTouches[0].screenY;
+  touchStartY = e.changedTouches[0]!.screenY;
 };
 
 const handleTouchEnd = (e: TouchEvent) => {
-  touchEndY = e.changedTouches[0].screenY;
+  touchEndY = e.changedTouches[0]!.screenY;
   handleSwipe();
 };
 
@@ -359,7 +365,7 @@ const handleSwipe = () => {
     <audio 
       ref="audioRef" 
       :src="currentTrack.src" 
-      preload="metadata"
+      preload="none"
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onLoadedMetadata"
       @play="onPlay"
@@ -395,11 +401,11 @@ const handleSwipe = () => {
           <!-- Controls -->
           <div class="flex items-center gap-2">
             <button class="text-[10px] opacity-40 hover:opacity-100 hover:text-[var(--color-brand)] transition-colors" @click="prevTrack" title="Prev Track">
-              <i class="fa-solid fa-backward-step"></i>
+              ◀│
             </button>
             
             <!-- Circular Ring Button -->
-            <div 
+            <button :aria-label="isPlaying ? '暂停音乐' : '播放音乐'"
               class="w-10 h-10 sm:w-12 sm:h-12 flex-shrink-0 rounded-full border flex items-center justify-center relative cursor-pointer group active:scale-[0.98] transition-all duration-300 bg-[var(--color-bg)]"
               :class="isPlaying ? 'border-[var(--color-brand)]' : 'border-[var(--color-border)] hover:border-[var(--color-text)]'"
               :style="{ boxShadow: isPlaying ? `0 0 ${5 + Math.pow(dotRhythm, 2) * 50}px ${isGlitching ? 'rgba(255,255,255,0.4)' : 'rgba(var(--color-brand-rgb, 132,201,60), 0.4)'}` : 'none' }"
@@ -410,12 +416,11 @@ const handleSwipe = () => {
                 <circle cx="24" cy="24" r="22" fill="none" stroke="var(--color-brand)" stroke-width="1" stroke-dasharray="6 4" opacity="0.5" />
               </svg>
               
-              <!-- Icon -->
-              <i class="fa-solid text-xs sm:text-sm transition-colors duration-300" :class="isPlaying ? (isGlitching ? 'fa-pause text-white' : 'fa-pause text-[var(--color-brand)]') : 'fa-play text-[var(--color-text)] opacity-40 group-hover:opacity-100'"></i>
-            </div>
+              <span aria-hidden="true">{{ isPlaying ? 'Ⅱ' : '▶' }}</span>
+            </button>
 
             <button class="text-[10px] opacity-40 hover:opacity-100 hover:text-[var(--color-brand)] transition-colors" @click="nextTrack" title="Next Track">
-              <i class="fa-solid fa-forward-step"></i>
+              │▶
             </button>
           </div>
 

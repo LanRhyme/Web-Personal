@@ -1,4 +1,5 @@
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
+import { reducedMotion } from './motion';
 import { triggerShatterEffect } from '../utils/shatterEffect';
 
 type CycleStage = 'DRY' | 'PRE_RAIN' | 'HEAVY' | 'DEATH_RAIN' | 'COLLAPSE';
@@ -9,12 +10,11 @@ const STORAGE_KEY_INTENSITY = 'rain_cycle_intensity';
 
 // Read persistent lock state from localStorage
 const initFromStorage = () => {
-  if (typeof localStorage === 'undefined') return { locked: false, stage: 'DRY' as CycleStage, intensity: 0.02 };
   try {
     const locked = localStorage.getItem(STORAGE_KEY_LOCKED) === 'true';
     const stage = (localStorage.getItem(STORAGE_KEY_STAGE) as CycleStage) || 'DRY';
     const savedIntensity = parseFloat(localStorage.getItem(STORAGE_KEY_INTENSITY) || '0.02');
-    return { locked, stage, intensity: isNaN(savedIntensity) ? 0.02 : savedIntensity };
+    return { locked, stage, intensity: Number.isFinite(savedIntensity) ? savedIntensity : 0.02 };
   } catch {
     return { locked: false, stage: 'DRY' as CycleStage, intensity: 0.02 };
   }
@@ -39,9 +39,10 @@ let gainNode: GainNode | null = null;
 let filter: BiquadFilterNode | null = null;
 let subOsc: OscillatorNode | null = null;
 let subGain: GainNode | null = null;
-let audioInitialized = false;
+const away = ref(false);
 
 const initAudio = () => {
+  if (reducedMotion.value || away.value || isLocked.value) return;
   if (audioCtx) {
     if (audioCtx.state === 'suspended') {
       audioCtx.resume().catch(e => console.error('Audio resume failed:', e));
@@ -102,7 +103,7 @@ const initAudio = () => {
     console.error('Sub-bass audio init failed:', e);
   }
 
-  audioInitialized = true;
+
 };
 
 // Play electrical power-down pitch drop and tear crackle on extinction
@@ -256,6 +257,21 @@ const startCycle = () => {
     isCollapsed.value = false;
   }
 
+  const paused = ref(document.hidden);
+  document.addEventListener('visibilitychange', () => paused.value = document.hidden);
+  const suspended = computed(() => paused.value || reducedMotion.value || away.value || isLocked.value);
+  watch(suspended, value => {
+    lastTickTime = Date.now();
+    if (value) {
+      document.querySelector('.shake-container')?.classList.remove('screen-shaking-light','screen-shaking-violent');
+      shatterCleanup?.();
+      shatterCleanup = null;
+      void audioCtx?.suspend().catch(() => {});
+    } else {
+      syncShakeClasses();
+      void audioCtx?.resume().catch(() => {});
+    }
+  });
   lastTickTime = Date.now();
 
   // 频率随状态自适应：下雨时需要 20Hz 平滑推进强度，
@@ -265,74 +281,69 @@ const startCycle = () => {
     const dt = (now - lastTickTime) / 1000;
     lastTickTime = now;
 
-    if (!isLocked.value) {
-      if (cycleStage.value === 'DRY') {
-        dryTimeLeft.value -= dt;
-        if (dryTimeLeft.value <= 0) {
-          dryTimeLeft.value = 0;
-          cycleStage.value = 'PRE_RAIN';
-        }
-      } else if (cycleStage.value === 'PRE_RAIN') {
-        // Pre-rain lasts 15 seconds, intensity 0.02 -> 0.4
-        intensity.value += (dt / 15) * 0.38;
-        if (intensity.value >= 0.4) {
-          intensity.value = 0.4;
-          cycleStage.value = 'HEAVY';
-          document.querySelector('.shake-container')?.classList.add('screen-shaking-light');
-        }
-      } else if (cycleStage.value === 'HEAVY') {
-        // Heavy rain lasts 10 seconds, intensity 0.4 -> 1
-        intensity.value += (dt / 10) * 0.6;
-        if (intensity.value >= 1) {
-          intensity.value = 1;
-          cycleStage.value = 'DEATH_RAIN';
-          isShaking.value = true;
-          document.querySelector('.shake-container')?.classList.remove('screen-shaking-light');
-          document.querySelector('.shake-container')?.classList.add('screen-shaking-violent');
-        }
-      } else if (cycleStage.value === 'DEATH_RAIN') {
-        // Death rain lasts 10 seconds, keeping intensity at 1
-        intensity.value += dt;
-        if (intensity.value >= 11) {
-          cycleStage.value = 'COLLAPSE';
-          isCollapsed.value = true;
-          document.querySelector('.shake-container')?.classList.remove('screen-shaking-violent');
-          document.querySelector('.shake-container')?.classList.remove('screen-shaking-light');
-
-          playPowerDownSound();
-
-          triggerShatterEffect().then(cleanup => {
-            shatterCleanup = cleanup;
-          });
-        }
-      } else if (cycleStage.value === 'COLLAPSE') {
-        intensity.value += dt;
-
-        // 1.8s of silent blackout respite (intensity: 11 -> 12.8)
-        if (intensity.value >= 12.8) {
-          playCrystalDropletSound();
-
-          if (shatterCleanup) {
-            shatterCleanup();
-            shatterCleanup = null;
-          }
-
-          intensity.value = 0.02;
-          cycleStage.value = 'DRY';
-          dryTimeLeft.value = dryTotalTime;
-          isCollapsed.value = false;
-          isShaking.value = false;
-          saveLockState();
-        }
+    if (suspended.value) {
+      cycleTimer = setTimeout(runTick, 500);
+      return;
+    }
+    if (cycleStage.value === 'DRY') {
+      dryTimeLeft.value -= dt;
+      if (dryTimeLeft.value <= 0) {
+        dryTimeLeft.value = 0;
+        cycleStage.value = 'PRE_RAIN';
       }
-    } else {
-      // When locked, maintain state and ensure shake classes persist
-      if (cycleStage.value === 'HEAVY' || cycleStage.value === 'DEATH_RAIN') {
+    } else if (cycleStage.value === 'PRE_RAIN') {
+      // Pre-rain lasts 15 seconds, intensity 0.02 -> 0.4
+      intensity.value += (dt / 15) * 0.38;
+      if (intensity.value >= 0.4) {
+        intensity.value = 0.4;
+        cycleStage.value = 'HEAVY';
+        document.querySelector('.shake-container')?.classList.add('screen-shaking-light');
+      }
+    } else if (cycleStage.value === 'HEAVY') {
+      // Heavy rain lasts 10 seconds, intensity 0.4 -> 1
+      intensity.value += (dt / 10) * 0.6;
+      if (intensity.value >= 1) {
+        intensity.value = 1;
+        cycleStage.value = 'DEATH_RAIN';
         isShaking.value = true;
-      } else {
-        isShaking.value = false;
+        document.querySelector('.shake-container')?.classList.remove('screen-shaking-light');
+        document.querySelector('.shake-container')?.classList.add('screen-shaking-violent');
       }
-      syncShakeClasses();
+    } else if (cycleStage.value === 'DEATH_RAIN') {
+      // Death rain lasts 10 seconds, keeping intensity at 1
+      intensity.value += dt;
+      if (intensity.value >= 11) {
+        cycleStage.value = 'COLLAPSE';
+        isCollapsed.value = true;
+        document.querySelector('.shake-container')?.classList.remove('screen-shaking-violent');
+        document.querySelector('.shake-container')?.classList.remove('screen-shaking-light');
+
+        playPowerDownSound();
+
+        triggerShatterEffect().then(cleanup => {
+          if (suspended.value || !isCollapsed.value) cleanup();
+          else shatterCleanup = cleanup;
+        });
+      }
+    } else if (cycleStage.value === 'COLLAPSE') {
+      intensity.value += dt;
+
+      // 1.8s of silent blackout respite (intensity: 11 -> 12.8)
+      if (intensity.value >= 12.8) {
+        playCrystalDropletSound();
+
+        if (shatterCleanup) {
+          shatterCleanup();
+          shatterCleanup = null;
+        }
+
+        intensity.value = 0.02;
+        cycleStage.value = 'DRY';
+        dryTimeLeft.value = dryTotalTime;
+        isCollapsed.value = false;
+        isShaking.value = false;
+        saveLockState();
+      }
     }
 
     // Update Web Audio Nodes (Pink Noise & Sub-Bass Rumble)
@@ -376,8 +387,9 @@ export function useRainCycle() {
     dryTotalTime,
     isShaking,
     isCollapsed,
-    isLocked,
-    toggleLock,
+    away,
+    isLocked: computed(() => isLocked.value || away.value || reducedMotion.value),
+    toggleLock: () => { if (!away.value && !reducedMotion.value) toggleLock(); },
     accelerateCycle,
     pipsCount: computed(() => {
       return Math.ceil((dryTimeLeft.value / dryTotalTime) * 12);

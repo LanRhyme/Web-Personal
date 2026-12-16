@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, onUnmounted } from 'vue';
+import { ref, onMounted, computed, onBeforeUnmount } from 'vue';
 import anime from 'animejs';
 
 const props = withDefaults(defineProps<{
@@ -161,7 +161,11 @@ onMounted(() => {
   }, 40);
 });
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
+  anime.remove(progress);
+  for (const target of [outerPath, middlePath, innerPath, outerGroup, innerGroup]) {
+    if (target.value) anime.remove(target.value);
+  }
   if (checkInterval) clearInterval(checkInterval);
   if (timeoutTimer) clearTimeout(timeoutTimer);
 });

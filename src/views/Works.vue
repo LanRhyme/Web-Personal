@@ -4,16 +4,14 @@
     <div class="hud-corner hud-tl hidden md:block"></div>
     <div class="hud-corner hud-tr hidden md:block"></div>
 
-    <ContentLoader v-if="!isLoaded" :images="worksImages" @complete="isLoaded = true" />
 
-    <div v-show="isLoaded" class="max-w-[1400px] mx-auto px-4 md:px-12 py-12 md:py-20 w-full relative z-10 transition-opacity duration-700" :class="{ 'opacity-0': !isLoaded, 'opacity-100': isLoaded }">
+    <div class="max-w-[1400px] mx-auto px-4 md:px-12 py-12 md:py-20 w-full relative z-10">
       
       <!-- Enhanced Hero Section -->
       <section class="w-full relative mb-16 md:mb-24 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-6 pt-12 md:pt-0" id="works-intro" v-show="currentView === 'all'">
         <!-- Parallax Background Watermark -->
         <div 
           class="absolute -top-10 md:-top-20 -left-4 md:-left-8 font-art text-[80px] md:text-[140px] leading-none opacity-[0.03] text-[var(--color-text)] pointer-events-none z-[-1] tracking-tighter whitespace-nowrap will-change-transform"
-          :style="{ transform: `translateX(${scrollY * 0.1}px)` }"
         >
           GALLERY
         </div>
@@ -42,7 +40,7 @@
       </section>
 
     <div class="w-full mb-6 md:mb-8 text-left" v-show="currentView === 'portfolio'">
-      <button @click="switchToAllWorks" class="btn-terminal mb-4 md:mb-6">
+      <button @click="switchPortfolio()" class="btn-terminal mb-4 md:mb-6">
         [ SYS.RETURN ]
       </button>
       <h3 class="text-xl md:text-2xl font-art tracking-widest text-[var(--color-brand)] border-b border-[var(--color-border)] pb-3 md:pb-4">> {{ currentPortfolioTitle.toUpperCase() }}</h3>
@@ -67,7 +65,10 @@
             v-for="(portfolio, index) in allPortfolios"
             :key="portfolio.id"
             class="cyber-glass !p-0 mb-6 break-inside-avoid relative overflow-hidden cursor-pointer group reveal-scale is-visible transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_15px_40px_-10px_rgba(255,255,255,0.12)] border border-[var(--color-border)] hover:border-[var(--color-brand)] bg-[var(--color-card)] rounded-none"
-            @click="switchToPortfolio(portfolio)"
+            role="button" tabindex="0"
+            @keydown.enter="switchPortfolio(portfolio)"
+            @keydown.space.prevent="switchPortfolio(portfolio)"
+            @click="switchPortfolio(portfolio)"
             :style="{ transitionDelay: `${0.08 * (index % 4)}s` }"
           >
             <!-- Corner Cyber Crosshairs on Hover -->
@@ -80,9 +81,10 @@
             <div class="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.07] to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-in-out pointer-events-none z-10"></div>
 
             <CyberImage 
-              :src="getImageUrl(portfolio.thumbnail)" 
+              :src="previewUrl(portfolio.thumbnail)"
+              :style="{ aspectRatio: thumbnails[portfolio.thumbnail]?.ratio || '4 / 3' }"
               :alt="portfolio.title" 
-              className="w-full h-auto min-h-[160px] relative z-0"
+              className="w-full h-auto relative z-0"
               imgClass="scale-100 group-hover:scale-[1.08] filter grayscale-0 md:grayscale md:group-hover:grayscale-0 group-hover:brightness-105 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
             />
             
@@ -122,6 +124,10 @@
             v-for="(work, index) in displayedWorks"
             :key="work.id"
             class="cyber-glass !p-0 mb-6 break-inside-avoid relative overflow-hidden cursor-pointer group reveal-scale is-visible transition-all duration-500 hover:-translate-y-2 hover:shadow-[0_15px_40px_-10px_rgba(255,255,255,0.12)] border border-[var(--color-border)] hover:border-[var(--color-brand)] bg-[var(--color-card)] rounded-none"
+            role="button" tabindex="0"
+            :aria-label="work.title || 'VIEW WORK ' + (index + 1)"
+            @keydown.enter="openLightbox(index)"
+            @keydown.space.prevent="openLightbox(index)"
             @click="openLightbox(index)"
             :style="{ transitionDelay: `${0.06 * (index % 6)}s` }"
           >
@@ -135,9 +141,10 @@
             <div class="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.07] to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-in-out pointer-events-none z-10"></div>
 
             <CyberImage 
-              :src="getImageUrl(work.image)" 
+              :src="previewUrl(work.image)"
+              :style="{ aspectRatio: thumbnails[work.image]?.ratio || '4 / 3' }"
               :alt="work.title" 
-              className="w-full h-auto min-h-[160px] relative z-0"
+              className="w-full h-auto relative z-0"
               imgClass="scale-100 group-hover:scale-[1.08] filter grayscale-0 md:grayscale md:group-hover:grayscale-0 group-hover:brightness-105 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
             />
             
@@ -179,6 +186,7 @@
         @touchstart="handle3DMouseDown"
         @touchmove="handle3DMouseMove"
         @touchend="handle3DMouseUp"
+        @touchcancel="handle3DMouseUp"
       >
         <!-- Background Effects -->
         <div class="absolute inset-0 bg-gradient-radial from-[#132a13] via-[#050505] to-black pointer-events-none opacity-80"></div>
@@ -186,7 +194,7 @@
 
         <!-- Controls -->
         <button
-          @click="close3DView"
+          aria-label="Close 3D gallery" @click="close3DView"
           class="absolute top-6 right-8 z-50 text-white/50 hover:text-[var(--color-brand)] hover:scale-110 text-5xl transition-all cursor-pointer"
         >
           &times;
@@ -212,8 +220,7 @@
 
         <!-- 3D Scene -->
         <div
-          class="scene-3d w-full h-full flex items-center justify-center"
-          :style="{ transform: `translateZ(${sceneTranslateZ}px) translateX(${sceneTranslateX}px) translateY(${sceneTranslateY}px) rotateX(${rotationX}deg) rotateY(${rotationY}deg) rotateZ(${sceneRotationZ}deg)` }"
+          ref="sceneEl" class="scene-3d w-full h-full flex items-center justify-center"
           @click.self="resetFocus"
         >
           <div class="cylinder-container preserve-3d">
@@ -228,7 +235,7 @@
               @click.stop="focusItem(index)"
              >
                 <div class="relative h-[250px] md:h-[350px] w-auto rounded-2xl overflow-hidden border border-white/10 shadow-[0_0_20px_rgba(0,0,0,0.4)] transition-all duration-300 group-hover:scale-105 group-hover:border-[var(--color-brand)]/50 group-hover:shadow-[0_0_30px_rgba(var(--brand-rgb),0.3)] bg-gray-900/40 backface-hidden flex justify-center items-center backdrop-blur-sm">
-                  <img :src="getImageUrl(work.image)" loading="lazy" decoding="async" class="h-full w-auto max-w-[500px] object-contain" />
+                  <img :src="previewUrl(work.image)" loading="lazy" decoding="async" class="h-full w-auto max-w-[500px] object-contain" />
                   <div class="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors duration-300 pointer-events-none"></div>
                   <div class="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black/90 to-transparent translate-y-full group-hover:translate-y-0 transition-transform duration-300 pointer-events-none">
                     <h3 class="text-white font-bold truncate text-sm">{{ work.title }}</h3>
@@ -236,7 +243,7 @@
                 </div>
                 <!-- Reflection -->
                 <div v-if="['cylinder', 'helix', 'grid'].includes(currentLayout)" class="absolute top-full left-0 w-full h-full transform scale-y-[-1] opacity-20 mask-gradient pointer-events-none mt-2 transition-opacity duration-500">
-                   <img :src="getImageUrl(work.image)" loading="lazy" decoding="async" class="w-full h-full object-cover rounded-2xl blur-[2px]" />
+                   <img :src="previewUrl(work.image)" loading="lazy" decoding="async" class="w-full h-full object-cover rounded-2xl blur-[2px]" />
                 </div>
              </div>
           </div>
@@ -247,7 +254,8 @@
     <!-- Lightbox -->
     <Teleport to="body">
       <div
-        id="lightbox"
+        id="lightbox" role="dialog" aria-label="Image viewer"
+        @touchstart.passive="beginSwipe" @touchend.passive="endSwipe"
         class="fixed inset-0 z-[10000] flex justify-center items-center bg-black/95 backdrop-blur-xl transition-all duration-300"
         :class="{ 'opacity-100 visible': lightbox.visible, 'opacity-0 invisible pointer-events-none': !lightbox.visible }"
         @click.self="closeLightbox"
@@ -274,7 +282,7 @@
           @click="prevImage"
           title="Previous (Left Arrow)"
         >
-          <i class="fa-solid fa-chevron-left text-xs md:text-sm group-hover:-translate-x-0.5 transition-transform"></i>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="15 5 8 12 15 19"/></svg>
         </button>
         
         <button 
@@ -282,7 +290,7 @@
           @click="nextImage"
           title="Next (Right Arrow)"
         >
-          <i class="fa-solid fa-chevron-right text-xs md:text-sm group-hover:translate-x-0.5 transition-transform"></i>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 5 16 12 9 19"/></svg>
         </button>
         
         <!-- Center Image Stage -->
@@ -295,9 +303,10 @@
             <div class="absolute bottom-0 right-0 w-2 h-2 border-b-2 border-r-2 border-[var(--color-brand)] pointer-events-none"></div>
 
             <img
+              v-if="lightbox.visible"
               :src="lightbox.image"
-              alt="Enlarged work"
-              loading="lazy"
+              :alt="lightbox.works[lightbox.index]?.title || 'Enlarged work'"
+              fetchpriority="high"
               decoding="async"
               class="max-w-full max-h-[72vh] object-contain transition-all duration-300 select-none"
               :class="{ 'scale-100 opacity-100': lightbox.visible, 'scale-95 opacity-0': !lightbox.visible }"
@@ -323,24 +332,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, reactive } from 'vue';
+import { ref, computed, onMounted, onUnmounted, reactive, watch } from 'vue';
 import worksData from '../data/works.json';
 import sectionsData from '../data/works_section.json';
 import { useScrollReveal } from '../composables/useScrollReveal';
-import ContentLoader from '../components/ContentLoader.vue';
 import CyberImage from '../components/CyberImage.vue';
+import previews from '../assets/gallery.json';
+import { reducedMotion, galleryOpen } from '../composables/motion';
 
-const scrollY = ref(0);
-let scrollTicking = false;
-const handleScroll = () => {
-  if (!scrollTicking) {
-    requestAnimationFrame(() => {
-      scrollY.value = window.scrollY;
-      scrollTicking = false;
-    });
-    scrollTicking = true;
-  }
-};
+const thumbnails: Record<string, { url: string; ratio: string }> = previews;
+const previewUrl = (path: string) => thumbnails[path]?.url ?? getImageUrl(path);
+
 
 useScrollReveal();
 
@@ -368,15 +370,7 @@ allIndividualWorks.value.forEach(work => worksMap.set(work.id, work));
 const currentView = ref<'all' | 'portfolio'>('all');
 const currentPortfolioId = ref<string | null>(null);
 const isTransitioning = ref(false);
-const isLoaded = ref(false);
 
-const worksImages = computed(() => {
-  if (currentView.value === 'all') {
-    return allPortfolios.value.map(p => getImageUrl(p.thumbnail)).filter(Boolean).slice(0, 4);
-  } else {
-    return displayedWorks.value.map(w => getImageUrl(w.image)).filter(Boolean).slice(0, 4);
-  }
-});
 
 const currentPortfolioTitle = computed(() => {
   if (currentPortfolioId.value) {
@@ -403,38 +397,31 @@ const getImageUrl = (path: string) => {
   return path.startsWith('/') ? path : '/' + path;
 };
 
-const switchToPortfolio = (portfolio: Portfolio) => {
+let switchTimer: number | undefined;
+function switchPortfolio(portfolio?: Portfolio) {
+  clearTimeout(switchTimer);
   isTransitioning.value = true;
-  setTimeout(() => {
-    currentView.value = 'portfolio';
-    currentPortfolioId.value = portfolio.id;
+  switchTimer = window.setTimeout(() => {
+    currentView.value = portfolio ? 'portfolio' : 'all';
+    currentPortfolioId.value = portfolio?.id ?? null;
     isTransitioning.value = false;
-    isLoaded.value = false;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, 300);
-};
-
-const switchToAllWorks = () => {
-  isTransitioning.value = true;
-  setTimeout(() => {
-    currentView.value = 'all';
-    currentPortfolioId.value = null;
-    isTransitioning.value = false;
-    isLoaded.value = false;
-  }, 300);
-};
+    if (portfolio) window.scrollTo({ top: 0, behavior: reducedMotion.value ? 'instant' : 'smooth' });
+  }, reducedMotion.value ? 0 : 300);
+}
 
 const is3DViewOpen = ref(false);
-const rotationY = ref(0);
-const rotationX = ref(0);
-const sceneTranslateZ = ref(-1000);
-const sceneTranslateX = ref(0);
-const sceneTranslateY = ref(0);
+let rotationY = 0;
+let rotationX = 0;
+let sceneTranslateZ = -1000;
+let sceneTranslateX = 0;
+let sceneTranslateY = 0;
 
 const isDragging = ref(false);
 const lastMouseX = ref(0);
 const lastMouseY = ref(0);
-const autoRotateId = ref<number | null>(null);
+const sceneEl = ref<HTMLElement>();
+let autoRotateId = 0;
+let lastTick = 0;
 
 const focusedIndex = ref<number | null>(null);
 const targetRotationY = ref(0);
@@ -511,22 +498,20 @@ const getLayoutTransform = (index: number, total: number) => {
 
 const open3DView = () => {
   is3DViewOpen.value = true;
-  document.body.style.overflow = 'hidden';
   targetRotationY.value = 0;
   targetRotationX.value = 0;
   targetTranslateZ.value = -1000;
   targetTranslateX.value = 0;
   targetTranslateY.value = 0;
-  sceneTranslateZ.value = -1000;
+  sceneTranslateZ = -1000;
   startUpdateLoop();
 };
 
 const close3DView = () => {
   is3DViewOpen.value = false;
-  document.body.style.overflow = '';
   stopUpdateLoop();
-  rotationY.value = 0;
-  rotationX.value = 0;
+  rotationY = rotationX = sceneTranslateX = sceneTranslateY = sceneRotationZ = 0;
+  isDragging.value = false;
   focusedIndex.value = null;
 };
 
@@ -540,40 +525,42 @@ const set3DLayout = (layout: LayoutType) => {
   targetTranslateY.value = 0;
 };
 
-const sceneRotationZ = ref(0);
+let sceneRotationZ = 0;
 
-const startUpdateLoop = () => {
-  if (autoRotateId.value) return;
-  const animate = () => {
-    const lerp = (start: number, end: number, factor: number) => start + (end - start) * factor;
-    const smoothFactor = 0.1;
-
-    if (focusedIndex.value !== null) {
-      rotationY.value = lerp(rotationY.value, targetRotationY.value, smoothFactor);
-      rotationX.value = lerp(rotationX.value, targetRotationX.value, smoothFactor);
-      sceneRotationZ.value = lerp(sceneRotationZ.value, targetRotationZ.value, smoothFactor);
-      sceneTranslateZ.value = lerp(sceneTranslateZ.value, targetTranslateZ.value, smoothFactor);
-      sceneTranslateX.value = lerp(sceneTranslateX.value, targetTranslateX.value, smoothFactor);
-      sceneTranslateY.value = lerp(sceneTranslateY.value, targetTranslateY.value, smoothFactor);
-    } else {
-      sceneTranslateZ.value = lerp(sceneTranslateZ.value, -1000, smoothFactor);
-      sceneTranslateX.value = lerp(sceneTranslateX.value, 0, smoothFactor);
-      sceneTranslateY.value = lerp(sceneTranslateY.value, 0, smoothFactor);
-      sceneRotationZ.value = lerp(sceneRotationZ.value, 0, smoothFactor);
-      if (!isDragging.value && currentLayout.value !== 'grid' && currentLayout.value !== 'tunnel') {
-        rotationY.value -= 0.1;
-      }
-      if (!isDragging.value && currentLayout.value === 'tunnel') {
-         rotationY.value -= 0.1;
-      }
-      targetRotationY.value = rotationY.value;
-      targetRotationX.value = rotationX.value;
-      targetRotationZ.value = sceneRotationZ.value;
-    }
-    autoRotateId.value = requestAnimationFrame(animate);
+// Update only the scene transform. The cards and thumbnails stay mounted.
+function drawScene(now: number) {
+  autoRotateId = 0;
+  if (!sceneEl.value || !is3DViewOpen.value || document.hidden) return;
+  const dt = lastTick ? Math.min(50, now - lastTick) : 16;
+  lastTick = now;
+  const factor = reducedMotion.value ? 1 : 1 - Math.exp(-dt / 155);
+  let moving = false;
+  const approach = (value: number, target: number) => {
+    if (factor === 1 || Math.abs(target - value) < .01) return target;
+    moving = true;
+    return value + (target - value) * factor;
   };
-  animate();
-};
+  const focused = focusedIndex.value !== null;
+  const spinning = !reducedMotion.value && !focused && !isDragging.value && currentLayout.value !== 'grid';
+  if (focused) {
+    rotationX = approach(rotationX, targetRotationX.value);
+    rotationY = approach(rotationY, targetRotationY.value);
+  } else if (spinning) {
+    rotationY -= dt * .006;
+  }
+  sceneRotationZ = approach(sceneRotationZ, focused ? targetRotationZ.value : 0);
+  sceneTranslateX = approach(sceneTranslateX, focused ? targetTranslateX.value : 0);
+  sceneTranslateY = approach(sceneTranslateY, focused ? targetTranslateY.value : 0);
+  sceneTranslateZ = approach(sceneTranslateZ, focused ? targetTranslateZ.value : -1000);
+  sceneEl.value.style.transform = `translate3d(${sceneTranslateX}px,${sceneTranslateY}px,${sceneTranslateZ}px) rotateX(${rotationX}deg) rotateY(${rotationY}deg) rotateZ(${sceneRotationZ}deg)`;
+  if (moving || spinning) startUpdateLoop();
+}
+
+function startUpdateLoop() {
+  if (!autoRotateId && is3DViewOpen.value && !document.hidden) autoRotateId = requestAnimationFrame(drawScene);
+}
+
+watch([focusedIndex, currentLayout, isDragging, reducedMotion], startUpdateLoop);
 
 const focusItem = (index: number) => {
   if (!isClickValid.value) return;
@@ -655,10 +642,8 @@ const focusItem = (index: number) => {
 };
 
 const stopUpdateLoop = () => {
-  if (autoRotateId.value) {
-    cancelAnimationFrame(autoRotateId.value);
-    autoRotateId.value = null;
-  }
+  cancelAnimationFrame(autoRotateId);
+  autoRotateId = lastTick = 0;
 };
 
 const clickStartX = ref(0);
@@ -670,8 +655,8 @@ const handle3DMouseDown = (e: MouseEvent | TouchEvent) => {
   isClickValid.value = true;
   let clientX, clientY;
   if ('touches' in e && e.touches.length > 0) {
-     clientX = e.touches[0].clientX;
-     clientY = e.touches[0].clientY;
+     clientX = e.touches[0]!.clientX;
+     clientY = e.touches[0]!.clientY;
   } else if ('clientX' in e) {
      clientX = (e as MouseEvent).clientX;
      clientY = (e as MouseEvent).clientY;
@@ -687,8 +672,8 @@ const handle3DMouseMove = (e: MouseEvent | TouchEvent) => {
   let clientX = 0, clientY = 0;
   if ('touches' in e) {
       if (e.touches.length > 0) {
-          clientX = e.touches[0].clientX;
-          clientY = e.touches[0].clientY;
+          clientX = e.touches[0]!.clientX;
+          clientY = e.touches[0]!.clientY;
       } else return;
   } else {
       clientX = (e as MouseEvent).clientX;
@@ -702,9 +687,10 @@ const handle3DMouseMove = (e: MouseEvent | TouchEvent) => {
   }
   const deltaX = clientX - lastMouseX.value;
   const deltaY = clientY - lastMouseY.value;
-  rotationY.value += deltaX * 0.3;
-  rotationX.value -= deltaY * 0.3;
-  rotationX.value = Math.max(-60, Math.min(60, rotationX.value));
+  startUpdateLoop();
+  rotationY += deltaX * 0.3;
+  rotationX -= deltaY * 0.3;
+  rotationX = Math.max(-60, Math.min(60, rotationX));
   lastMouseX.value = clientX;
   lastMouseY.value = clientY;
 };
@@ -714,7 +700,10 @@ const resetFocus = () => { if (isClickValid.value) focusedIndex.value = null; };
 
 onUnmounted(() => {
   stopUpdateLoop();
-  window.removeEventListener('scroll', handleScroll);
+  window.removeEventListener('keydown', onLightboxKey);
+  clearTimeout(switchTimer);
+  window.removeEventListener('visibilitychange', handleVisibility);
+  releaseGallery();
 });
 
 const lightbox = reactive({
@@ -724,18 +713,50 @@ const lightbox = reactive({
   works: [] as Work[]
 });
 
+let previousOverflow = '';
+function releaseGallery() {
+  if (!galleryOpen.value) return;
+  galleryOpen.value = false;
+  document.body.style.overflow = previousOverflow;
+}
+watch(() => lightbox.visible || is3DViewOpen.value, open => {
+  if (!open) return releaseGallery();
+  previousOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+  galleryOpen.value = true;
+});
+
+function handleVisibility() {
+  if (document.hidden) stopUpdateLoop();
+  else startUpdateLoop();
+}
+
+let swipeStart: Touch | undefined;
+function beginSwipe(event: TouchEvent) {
+  swipeStart = event.touches.length === 1 ? event.touches[0] : undefined;
+}
+function endSwipe(event: TouchEvent) {
+  const end = event.changedTouches[0];
+  if (!swipeStart || !end || event.touches.length) return;
+  const dx = end.clientX - swipeStart.clientX;
+  const dy = end.clientY - swipeStart.clientY;
+  swipeStart = undefined;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+    if (dx < 0) nextImage();
+    else prevImage();
+  }
+}
+
 const openLightbox = (index: number, worksSource: Work[] = displayedWorks.value) => {
   lightbox.index = index;
   lightbox.works = worksSource;
   const work = lightbox.works[index];
   lightbox.image = work ? getImageUrl(work.image) : '';
   lightbox.visible = true;
-  document.body.style.overflow = 'hidden';
 };
 
 const closeLightbox = () => {
   lightbox.visible = false;
-  document.body.style.overflow = '';
 };
 
 const prevImage = () => {
@@ -752,17 +773,17 @@ const nextImage = () => {
   lightbox.image = work ? getImageUrl(work.image) : '';
 };
 
+function onLightboxKey(e: KeyboardEvent) {
+  if (is3DViewOpen.value && e.key === 'Escape') return close3DView();
+  if (!lightbox.visible) return;
+  if (e.key === 'Escape') closeLightbox();
+  if (e.key === 'ArrowLeft') prevImage();
+  if (e.key === 'ArrowRight') nextImage();
+}
 onMounted(() => {
-  window.addEventListener('keydown', (e) => {
-    if (!lightbox.visible) return;
-    if (e.key === 'Escape') closeLightbox();
-    if (e.key === 'ArrowLeft') prevImage();
-    if (e.key === 'ArrowRight') nextImage();
-  });
-  window.addEventListener('scroll', handleScroll, { passive: true });
-  handleScroll();
+  window.addEventListener('keydown', onLightboxKey);
+  window.addEventListener('visibilitychange', handleVisibility);
 });
-
 </script>
 
 <style scoped>
@@ -817,7 +838,7 @@ onMounted(() => {
 
 .scene-3d {
   transform-style: preserve-3d;
-  transition: transform 0.05s linear;
+  touch-action: none;
 }
 
 .cylinder-container {

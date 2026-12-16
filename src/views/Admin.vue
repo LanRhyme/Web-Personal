@@ -318,6 +318,15 @@ const getArticleCoverUrl = (path: string) => {
   return path.startsWith('/') ? path : '/' + path;
 };
 
+async function readArticleIndex(response: Response) {
+  if (!response.ok) throw new Error('读取文章索引失败，请稍后重试');
+  const { content } = await response.json();
+  const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
+  const entries = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  if (!Array.isArray(entries)) throw new Error('文章索引格式错误，已停止写入');
+  return entries;
+}
+
 const loadArticlesList = async () => {
   isLoadingArticles.value = true;
   try {
@@ -430,15 +439,7 @@ const publishArticle = async () => {
     const indexRes = await fetch(`https://api.github.com/repos/${githubConfig.value.owner}/${githubConfig.value.repo}/contents/public/blogs/index.json?ref=${githubConfig.value.branch}`, {
       headers: { Authorization: `token ${githubConfig.value.token}` }
     });
-    let existingIndex: any[] = [];
-    try {
-      const indexData = await indexRes.json();
-      if (indexData.content) {
-        existingIndex = JSON.parse(atob(indexData.content));
-      }
-    } catch (e) {
-      console.error('Failed to parse index.json:', e);
-    }
+    const existingIndex = await readArticleIndex(indexRes);
 
     const newArticleEntry = {
       slug: slug,
@@ -545,15 +546,7 @@ const deleteArticle = async (slug: string) => {
     const indexRes = await fetch(`https://api.github.com/repos/${githubConfig.value.owner}/${githubConfig.value.repo}/contents/public/blogs/index.json?ref=${githubConfig.value.branch}`, {
       headers: { Authorization: `token ${githubConfig.value.token}` }
     });
-    let existingIndex: any[] = [];
-    try {
-      const indexData = await indexRes.json();
-      if (indexData.content) {
-        existingIndex = JSON.parse(atob(indexData.content));
-      }
-    } catch (e) {
-      console.error('Failed to parse index.json:', e);
-    }
+    const existingIndex = await readArticleIndex(indexRes);
 
     const updatedIndex = existingIndex.filter((a: any) => a.slug !== slug);
     const updatedIndexContent = JSON.stringify(updatedIndex, null, 2);

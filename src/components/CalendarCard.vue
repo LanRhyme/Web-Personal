@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onActivated, onDeactivated } from 'vue';
 
 const now = ref(new Date());
-let timer: number;
+let timer: number | null = null;
 const isHovering = ref(false);
 
 const currentDate = computed(() => now.value.getDate());
@@ -79,12 +79,12 @@ const handleVisibilityChange = () => {
     }
 };
 
-onMounted(() => {
-    startTimer(1000);
+onActivated(() => {
+    handleVisibilityChange();
     document.addEventListener('visibilitychange', handleVisibilityChange);
 });
 
-onUnmounted(() => {
+onDeactivated(() => {
     stopTimer();
     document.removeEventListener('visibilitychange', handleVisibilityChange);
 });

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { reducedMotion, toggleMotion } from '../composables/motion';
 import { useRoute } from 'vue-router';
 
 const route = useRoute();
@@ -8,9 +9,11 @@ const timeRefDesktop = ref<HTMLElement | null>(null);
 const timeRefMobile = ref<HTMLElement | null>(null);
 const isMenuOpen = ref(false);
 
+const desktop = matchMedia('(min-width: 1024px)');
 const updateTime = () => {
+  if (!desktop.matches && !isMenuOpen.value) return;
   const now = new Date();
-  currentTime = now.toLocaleTimeString('en-US', { hour12: false }) + '.' + Math.floor(now.getMilliseconds() / 100).toString();
+  currentTime = now.toTimeString().slice(0, 8) + (reducedMotion.value ? '' : '.' + Math.floor(now.getMilliseconds() / 100));
   if (timeRefDesktop.value) timeRefDesktop.value.textContent = 'T: ' + currentTime;
   if (timeRefMobile.value) timeRefMobile.value.textContent = 'T: ' + currentTime;
 };
@@ -36,8 +39,10 @@ const closeMenu = () => {
 };
 
 const scrambleText = (event: MouseEvent) => {
-  const el = event.target as HTMLElement;
+  if (reducedMotion.value) return;
+  const el = event.currentTarget as HTMLElement;
   const original = el.dataset.value;
+  if (el.dataset.scrambling || original === '0xERR_&$#@') return;
   if (!original) return;
   
   // Find the text node or span inside
@@ -47,10 +52,11 @@ const scrambleText = (event: MouseEvent) => {
   let iterations = 0;
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*";
   
+  el.dataset.scrambling = 'true';
   const interval = setInterval(() => {
-    textSpan.innerText = original
+    textSpan.textContent = original
       .split("")
-      .map((letter, index) => {
+      .map((_, index) => {
         if (index < iterations) {
           return original[index];
         }
@@ -58,9 +64,10 @@ const scrambleText = (event: MouseEvent) => {
       })
       .join("");
       
-    if (iterations >= original.length) {
+    if (iterations >= original.length || reducedMotion.value || !el.isConnected) {
+      delete el.dataset.scrambling;
       clearInterval(interval);
-      textSpan.innerText = original;
+      textSpan.textContent = original;
     }
     iterations += 1 / 3;
   }, 30);
@@ -72,30 +79,31 @@ let garbleInterval: number | null = null;
 const startTimers = () => {
   if (!timeInterval) {
     updateTime();
-    timeInterval = window.setInterval(updateTime, 100);
+    timeInterval = window.setInterval(updateTime, reducedMotion.value ? 1000 : 100);
   }
   
-  if (!garbleInterval) {
+  if (!garbleInterval && !reducedMotion.value) {
     const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*";
     let cachedTargets: HTMLElement[] | null = null;
     
     garbleInterval = window.setInterval(() => {
+      if (!desktop.matches && !isMenuOpen.value) return;
       let garbled = "";
       for (let i = 0; i < 10; i++) {
         garbled += letters[Math.floor(Math.random() * letters.length)];
       }
       
-      if (!cachedTargets || cachedTargets.length === 0 || !cachedTargets[0].isConnected) {
+      if (!cachedTargets || cachedTargets.length === 0 || !cachedTargets[0]?.isConnected) {
         cachedTargets = [
           ...Array.from(document.querySelectorAll('.group\\/link[data-value="0xERR_&$#@"] .scramble-target')),
           ...Array.from(document.querySelectorAll('nav.relative.z-10 a[href$="/worldview"] span.relative.z-10'))
         ] as HTMLElement[];
       }
       
-      for (let i = 0; i < cachedTargets.length; i++) {
-        cachedTargets[i].textContent = garbled;
+      for (const target of cachedTargets) {
+        target.textContent = garbled;
       }
-    }, 80);
+    }, 140);
   }
 };
 
@@ -118,12 +126,23 @@ const handleVisibilityChange = () => {
   }
 };
 
+watch(reducedMotion, () => {
+  stopTimers();
+  const glitch = document.querySelector('[data-value="0xERR_&$#@"] .scramble-target');
+  if (glitch) glitch.textContent = '0xERR_&$#@';
+  if (!document.hidden) startTimers();
+});
+const escapeMenu = (e: KeyboardEvent) => { if (e.key === 'Escape') closeMenu(); };
 onMounted(() => {
+  desktop.addEventListener('change', closeMenu);
+  window.addEventListener('keydown', escapeMenu);
   startTimers();
   document.addEventListener('visibilitychange', handleVisibilityChange);
 });
 
 onUnmounted(() => {
+  desktop.removeEventListener('change', closeMenu);
+  window.removeEventListener('keydown', escapeMenu);
   stopTimers();
   document.removeEventListener('visibilitychange', handleVisibilityChange);
   document.body.classList.remove('menu-open');
@@ -132,7 +151,7 @@ onUnmounted(() => {
 
 <template>
   <div class="fixed top-3 lg:top-6 left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] lg:w-[95%] max-w-[1200px] z-[60] pointer-events-none group/nav hidden lg:block">
-    <header class="w-full border border-[var(--color-border)] bg-[var(--color-bg)]/60 backdrop-blur-xl uppercase text-[10px] lg:text-xs font-mono flex flex-col transition-all duration-500 shadow-[0_10px_40px_rgba(0,0,0,0.5)] pointer-events-auto hover:border-[var(--color-brand)]/50 hover:shadow-[0_0_30px_rgba(255,255,255,0.15)] relative overflow-hidden">
+    <header class="w-full border border-[var(--color-border)] bg-[var(--color-bg)]/90 uppercase text-[10px] lg:text-xs font-mono flex flex-col transition-all duration-500 shadow-[0_10px_40px_rgba(0,0,0,0.5)] pointer-events-auto hover:border-[var(--color-brand)]/50 hover:shadow-[0_0_30px_rgba(255,255,255,0.15)] relative overflow-hidden">
       
       <!-- Top Scanline decorative -->
       <div class="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[var(--color-brand)] to-transparent opacity-0 group-hover/nav:opacity-50 transition-opacity duration-1000"></div>
@@ -148,6 +167,7 @@ onUnmounted(() => {
         </div>
         
         <div class="flex items-center gap-3">
+          <button class="opacity-70 hover:opacity-100 tracking-widest" aria-label="Reduce motion" :aria-pressed="reducedMotion" @click="toggleMotion">FX.{{ reducedMotion ? 'OFF' : 'ON' }}</button>
           <span ref="timeRefDesktop" class="font-mono text-[var(--color-brand)] tracking-widest">T: {{ currentTime }}</span>
         </div>
       </div>
@@ -180,8 +200,8 @@ onUnmounted(() => {
   <!-- Mobile Floating Action Button (FAB) -->
   <div class="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-6 z-[60] lg:hidden">
     <button 
-      @click="toggleMenu" 
-      class="w-12 h-12 rounded-none border border-[var(--color-brand)] bg-[var(--color-bg)]/80 backdrop-blur-md flex items-center justify-center text-[var(--color-brand)] hover:bg-[var(--color-brand)]/20 active:bg-[var(--color-brand)]/40 transition-all shadow-[0_0_15px_rgba(255,255,255,0.3)] glitch-hover group"
+      @click="toggleMenu" aria-label="Menu" :aria-expanded="isMenuOpen"
+      class="menu-toggle w-12 h-12 rounded-none border border-[var(--color-brand)] bg-[var(--color-bg)]/80 backdrop-blur-md flex items-center justify-center text-[var(--color-brand)] hover:bg-[var(--color-brand)]/20 active:bg-[var(--color-brand)]/40 transition-all shadow-[0_0_15px_rgba(255,255,255,0.3)] glitch-hover group"
     >
       <!-- Crosshairs corner decorations -->
       <div class="absolute top-0 left-0 w-2 h-[1px] bg-[var(--color-brand)] opacity-50"></div>
@@ -189,13 +209,16 @@ onUnmounted(() => {
       <div class="absolute bottom-0 right-0 w-2 h-[1px] bg-[var(--color-brand)] opacity-50"></div>
       <div class="absolute bottom-0 right-0 w-[1px] h-2 bg-[var(--color-brand)] opacity-50"></div>
       
-      <i class="fas transition-transform duration-300 group-active:scale-90" :class="isMenuOpen ? 'fa-times rotate-90 text-red-500' : 'fa-compass'"></i>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path v-if="isMenuOpen" d="M5 5l14 14M19 5L5 19"/>
+        <g v-else><circle cx="12" cy="12" r="10"/><path d="M16.5 7.5l-3 6-6 3 3-6z"/></g>
+      </svg>
     </button>
   </div>
 
   <!-- Mobile Full-Screen Menu Overlay -->
   <transition name="mobile-menu-fade">
-    <div v-if="isMenuOpen" class="fixed inset-0 z-[55] lg:hidden bg-[var(--color-bg)]/95 backdrop-blur-xl flex flex-col justify-center items-center overflow-hidden">
+    <div v-if="isMenuOpen" class="fixed inset-0 z-[55] lg:hidden bg-[var(--color-bg)]/95 backdrop-blur-xl flex flex-col justify-center items-center overflow-y-auto">
       <!-- Background Grid & Scanlines -->
       <div class="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none"></div>
       <div class="scanlines absolute inset-0 pointer-events-none opacity-40"></div>
@@ -204,10 +227,11 @@ onUnmounted(() => {
       <div class="absolute top-6 left-6 text-[10px] font-mono opacity-50 tracking-[0.2em] flex flex-col gap-1 pointer-events-none">
         <span class="text-[var(--color-brand)]">> SYS.OVERRIDE</span>
         <span>UI.STATE: MOBILE_NAV</span>
+        <button aria-label="Reduce motion" class="pointer-events-auto text-left" :aria-pressed="reducedMotion" @click="toggleMotion">FX.{{ reducedMotion ? 'OFF' : 'ON' }}</button>
         <span ref="timeRefMobile">T: {{ currentTime }}</span>
       </div>
 
-      <nav class="flex flex-col items-start gap-8 w-[240px] relative z-10 font-mono text-xl tracking-[0.2em] uppercase mt-10">
+      <nav class="flex flex-col items-start gap-[min(3.5svh,2rem)] w-[240px] relative z-10 font-mono text-xl tracking-[0.2em] uppercase mt-10">
         <router-link
           v-for="(item, index) in navItems"
           :key="item.path"
@@ -236,6 +260,17 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.menu-toggle {position:relative}
+.menu-toggle svg {position:absolute;top:50%;left:50%;translate:-50% -50%}
+
+@media(max-height:640px) {
+  nav.relative {margin-top:100px;padding:24px 0;gap:10px}
+  div.fixed.inset-0 {justify-content:flex-start}
+}
+@media(min-width:1024px) and (max-width:1120px) {
+  nav .gap-8 {gap:1rem}
+}
+
 .nav-link::after {
   content: '';
   position: absolute;

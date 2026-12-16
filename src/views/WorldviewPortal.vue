@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { reducedMotion } from '../composables/motion';
+import { ref, watch } from 'vue';
 
 // Garbled text refs
 const garbledProject = ref('WORLDVIEW');
@@ -26,7 +27,19 @@ const scramble = (str: string, intensity = 0.5) => {
   }).join('');
 };
 
-onMounted(() => {
+watch(reducedMotion, (reduced, _, cleanup) => {
+  if (reduced) {
+    garbledProject.value = 'WORLDVIEW';
+    garbledTitle.value = 'ARCHIVE NEXUS';
+    garbledSubtitle.value = 'SELECT DESTINATION';
+    garbledSectorCore.value = 'SECTOR 0x00';
+    garbledTitleCore.value = '> Core.';
+    garbledSubCore.value = '3D Observation';
+    garbledSectorCloud.value = 'SECTOR 0x2D';
+    garbledTitleCloud.value = '> Cloud.';
+    garbledSubCloud.value = '2D Simulation';
+    return;
+  }
   scrambleInterval = setInterval(() => {
     const intensityFactor = 0.15;
     garbledProject.value = scramble('WORLDVIEW', intensityFactor);
@@ -42,11 +55,8 @@ onMounted(() => {
     garbledTitleCloud.value = scramble('> Cloud.', intensityFactor * 0.8);
     garbledSubCloud.value = scramble('2D Simulation', intensityFactor * 0.5);
   }, 120);
-});
-
-onUnmounted(() => {
-  if (scrambleInterval) clearInterval(scrambleInterval);
-});
+  cleanup(() => { if (scrambleInterval) clearInterval(scrambleInterval); });
+}, { immediate: true });
 </script>
 
 <template>

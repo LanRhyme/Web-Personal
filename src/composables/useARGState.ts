@@ -1,12 +1,30 @@
 import { ref } from 'vue';
 
-const themeUnlocked = ref(localStorage.getItem('arg_theme_unlocked') === 'true');
-const themeActive = ref(localStorage.getItem('arg_theme_active') === 'true');
-const keysFound = ref<string[]>(JSON.parse(localStorage.getItem('arg_keys') || '[]'));
-const terminalUnlocked = ref(localStorage.getItem('arg_terminal_unlocked') === 'true');
-const petDark = ref(localStorage.getItem('arg_pet_dark') === 'true');
-const argStarted = ref(localStorage.getItem('arg_arg_started') === 'true');
-const argCompleted = ref(localStorage.getItem('arg_completed') === 'true');
+function readProgress(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function saveProgress(key: string, value?: string) {
+  try {
+    if (value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch { /* Keep playing with in-memory progress when storage is unavailable. */ }
+}
+
+function readKeys(): string[] {
+  try {
+    const keys: unknown = JSON.parse(readProgress('arg_keys') || '[]');
+    return Array.isArray(keys) ? keys.filter(key => typeof key === 'string') : [];
+  } catch { return []; }
+}
+
+const themeUnlocked = ref(readProgress('arg_theme_unlocked') === 'true');
+const themeActive = ref(readProgress('arg_theme_active') === 'true');
+const keysFound = ref<string[]>(readKeys());
+const terminalUnlocked = ref(readProgress('arg_terminal_unlocked') === 'true');
+const petDark = ref(readProgress('arg_pet_dark') === 'true');
+const argStarted = ref(readProgress('arg_arg_started') === 'true');
+const argCompleted = ref(readProgress('arg_completed') === 'true');
 
 export function useARGState() {
   const applyTheme = (active: boolean) => {
@@ -19,16 +37,16 @@ export function useARGState() {
 
   const unlockTheme = () => {
     themeUnlocked.value = true;
-    localStorage.setItem('arg_theme_unlocked', 'true');
+    saveProgress('arg_theme_unlocked', 'true');
     themeActive.value = true;
-    localStorage.setItem('arg_theme_active', 'true');
+    saveProgress('arg_theme_active', 'true');
     applyTheme(true);
   };
 
   const toggleTheme = () => {
     if (!themeUnlocked.value) return;
     themeActive.value = !themeActive.value;
-    localStorage.setItem('arg_theme_active', themeActive.value.toString());
+    saveProgress('arg_theme_active', themeActive.value.toString());
     applyTheme(themeActive.value);
   };
 
@@ -41,7 +59,7 @@ export function useARGState() {
   const addKey = (key: string) => {
     if (!keysFound.value.includes(key)) {
       keysFound.value.push(key);
-      localStorage.setItem('arg_keys', JSON.stringify(keysFound.value));
+      saveProgress('arg_keys', JSON.stringify(keysFound.value));
     }
   };
 
@@ -49,22 +67,22 @@ export function useARGState() {
 
   const unlockTerminal = () => {
     terminalUnlocked.value = true;
-    localStorage.setItem('arg_terminal_unlocked', 'true');
+    saveProgress('arg_terminal_unlocked', 'true');
   };
 
   const startARG = () => {
     argStarted.value = true;
-    localStorage.setItem('arg_arg_started', 'true');
+    saveProgress('arg_arg_started', 'true');
   };
 
   const completeARG = () => {
     argCompleted.value = true;
-    localStorage.setItem('arg_completed', 'true');
+    saveProgress('arg_completed', 'true');
   };
 
   const setPetDark = () => {
     petDark.value = true;
-    localStorage.setItem('arg_pet_dark', 'true');
+    saveProgress('arg_pet_dark', 'true');
   };
 
   const resetARG = () => {
@@ -75,13 +93,13 @@ export function useARGState() {
     petDark.value = false;
     argStarted.value = false;
     argCompleted.value = false;
-    localStorage.removeItem('arg_keys');
-    localStorage.removeItem('arg_terminal_unlocked');
-    localStorage.removeItem('arg_theme_unlocked');
-    localStorage.removeItem('arg_theme_active');
-    localStorage.removeItem('arg_pet_dark');
-    localStorage.removeItem('arg_arg_started');
-    localStorage.removeItem('arg_completed');
+    saveProgress('arg_keys');
+    saveProgress('arg_terminal_unlocked');
+    saveProgress('arg_theme_unlocked');
+    saveProgress('arg_theme_active');
+    saveProgress('arg_pet_dark');
+    saveProgress('arg_arg_started');
+    saveProgress('arg_completed');
     document.documentElement.classList.remove('theme-eclipse');
   };
 

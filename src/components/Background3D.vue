@@ -3,7 +3,9 @@ import { ref, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import * as THREE from 'three';
 import gsap from 'gsap';
+import { galleryOpen } from '../composables/motion';
 
+const emit = defineEmits<{ fallback: [] }>();
 const containerRef = ref<HTMLElement | null>(null);
 const route = useRoute();
 
@@ -34,7 +36,7 @@ interface BlackHolePreset {
   colorB: number;     // Morandi palette B
 }
 
-const ROUTE_PRESETS: Record<string, BlackHolePreset> = {
+const ROUTE_PRESETS: Record<string, BlackHolePreset> & {home: BlackHolePreset} = {
   // Home: Centered, balanced cinematic perspective
   home: {
     camX: 0.0,
@@ -160,7 +162,7 @@ const scrollDynamics = {
 const celestialDrift = { x: 0, y: 0, rot: 0 };
 
 let lastScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
-let lastScrollTime = performance.now();
+let lastScrollTime = -Infinity;
 
 // Smooth GSAP QuickTo Setters
 let quickCamX: ((value: number) => void) | null = null;
@@ -214,8 +216,8 @@ const onMouseMove = (e: MouseEvent) => {
 const onTouchMove = (e: TouchEvent) => {
   if (e.touches.length > 0) {
     // Gentle micro-tilt on mobile touch to avoid jarring camera whips during scrolling
-    const nx = ((e.touches[0].clientX / window.innerWidth) * 2 - 1) * 0.3;
-    const ny = (-(e.touches[0].clientY / window.innerHeight) * 2 + 1) * 0.3;
+    const nx = ((e.touches[0]!.clientX / window.innerWidth) * 2 - 1) * 0.3;
+    const ny = (-(e.touches[0]!.clientY / window.innerHeight) * 2 + 1) * 0.3;
     if (quickCamX) quickCamX(nx);
     if (quickCamY) quickCamY(ny);
     if (quickDiskX) quickDiskX(nx);
@@ -223,57 +225,34 @@ const onTouchMove = (e: TouchEvent) => {
   }
 };
 
-// Deep GSAP Scroll Dynamics: Multi-Axis Orbital Flight & Sweeping Trajectory
+// One target per scroll event. Integrate the camera once per rendered frame
+// instead of creating new overlapping tweens for every wheel update.
+let targetProgress = 0;
+let targetVelocity = 0;
 const onScroll = () => {
-  const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-  const curY = window.scrollY;
-  const progress = maxScroll > 0 ? Math.min(1.0, Math.max(0.0, curY / maxScroll)) : 0;
-
+  const maxScroll = document.documentElement.scrollHeight - innerHeight;
+  const y = window.scrollY;
   const now = performance.now();
-  const dt = Math.max((now - lastScrollTime) * 0.001, 0.008);
-  const v = (curY - lastScrollY) / dt;
-
-  lastScrollY = curY;
+  const dt = Math.max((now - lastScrollTime) / 1000, .008);
+  targetProgress = maxScroll > 0 ? Math.min(1, Math.max(0, y / maxScroll)) : 0;
+  targetVelocity = Math.min(Math.abs(y - lastScrollY) / dt / 1600, 1.6);
   lastScrollTime = now;
-
-  scrollDynamics.progress = progress;
-
-  // Orbital curved trajectory: Sweeps horizontally & ascends/descends in space
-  // Scaled moderately on mobile portrait screens to keep the black hole elegantly in frame
-  const orbitMult = isMobile ? 0.35 : 1.0;
-  const orbitX = (Math.sin(progress * Math.PI) * 0.58 + progress * 0.28) * orbitMult;
-  const orbitY = (Math.sin(progress * Math.PI * 0.85) * 0.72) * orbitMult;
-  const orbitZ = (progress * 0.48) * orbitMult;
-
-  gsap.to(scrollDynamics, {
-    shiftX: orbitX,                 // Sweeping lateral travel across the screen
-    shiftY: orbitY,                 // Vertical swooping flight
-    shiftZ: orbitZ,                 // Depth translation
-    pitch: progress * 0.56,         // Unfolding disk tilt
-    roll: -progress * 0.28,         // Banking roll angle
-    duration: 1.4,
-    ease: 'power2.out',
-    overwrite: 'auto'
-  });
-
-  // Scroll Velocity Surge:
-  const normVelocity = Math.min(Math.abs(v) / 1600.0, 1.6);
-  if (normVelocity > 0.05) {
-    gsap.to(scrollDynamics, {
-      velocity: normVelocity,
-      duration: 0.25,
-      ease: 'power1.out',
-      overwrite: 'auto',
-      onComplete: () => {
-        gsap.to(scrollDynamics, {
-          velocity: 0,
-          duration: 1.8,
-          ease: 'power2.out'
-        });
-      }
-    });
-  }
+  lastScrollY = y;
 };
+
+function updateOrbit(dt: number, scrolling: boolean) {
+  const state = scrollDynamics;
+  state.progress += (targetProgress - state.progress) * (1 - Math.exp(-4 * dt));
+  const p = state.progress;
+  const scale = isMobile ? .35 : 1;
+  state.shiftX = (Math.sin(p * Math.PI) * .58 + p * .28) * scale;
+  state.shiftY = Math.sin(p * Math.PI * .85) * .72 * scale;
+  state.shiftZ = p * .48 * scale;
+  state.pitch = p * .56;
+  state.roll = -p * .28;
+  state.velocity += ((scrolling ? targetVelocity : 0) - state.velocity) *
+    (1 - Math.exp(-(scrolling ? 8 : 2) * dt));
+}
 
 // Micro-interaction: Gravitational lens micro-tension on UI hover
 let wasHovering = false;
@@ -302,6 +281,26 @@ const handleGlitch = (e: Event) => {
   });
 };
 
+// Keep the camera and ray path identical across quality levels. Only the
+// drawing buffer changes, never the CSS size or the ray integration step.
+// Probe at the minimum resolution before increasing load on an unknown GPU.
+const minPixels = 120000;
+const maxPixels = isMobile ? 420000 : 1200000;
+let pixelBudget = minPixels;
+let lastDraw = 0;
+let samples = 0;
+let elapsed = 0;
+let slowSamples = 0;
+const resolution = new THREE.Vector2();
+const fitBuffer = () => {
+  const w = Math.max(1, innerWidth);
+  const h = Math.max(1, innerHeight);
+  const ratio = Math.min(devicePixelRatio, 1.25, Math.sqrt(pixelBudget / (w * h)));
+  if (resolution.x === Math.floor(w * ratio) && resolution.y === Math.floor(h * ratio)) return;
+  renderer.setDrawingBufferSize(w, h, ratio);
+  renderer.getDrawingBufferSize(resolution);
+};
+
 const initThree = () => {
   if (!containerRef.value) return;
 
@@ -309,18 +308,21 @@ const initThree = () => {
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   camera.position.z = 1;
 
-  const dpr = isMobile ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25);
-  renderer = new THREE.WebGLRenderer({
-    alpha: true,
-    antialias: false,
-    powerPreference: 'high-performance'
-  });
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(dpr);
-  containerRef.value.appendChild(renderer.domElement);
-
-  const drawingSize = new THREE.Vector2();
-  renderer.getDrawingBufferSize(drawingSize);
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('webgl2', { alpha: true, antialias: false, failIfMajorPerformanceCaveat: true });
+  if (!context) { emit('fallback'); return; }
+  // Some software drivers accept failIfMajorPerformanceCaveat but stall
+  // compositing for several frames before adaptive resolution can respond.
+  const info = context.getExtension('WEBGL_debug_renderer_info');
+  if (info && /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(context.getParameter(info.UNMASKED_RENDERER_WEBGL))) {
+    context.getExtension('WEBGL_lose_context')?.loseContext();
+    emit('fallback');
+    return;
+  }
+  renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true });
+  canvas.style.cssText = 'display:block;width:100%;height:100%;background:#050608;opacity:0;transition:opacity 1.2s';
+  fitBuffer();
+  containerRef.value.appendChild(canvas);
 
   const geometry = new THREE.PlaneGeometry(2, 2);
 
@@ -330,7 +332,7 @@ const initThree = () => {
   const shaderMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uResolution: { value: drawingSize },
+      uResolution: { value: resolution },
       uCamDrift: { value: new THREE.Vector2(0, 0) },
       uDiskLag: { value: new THREE.Vector2(0, 0) },
       uDrift: { value: new THREE.Vector3(0, 0, 0) },
@@ -468,7 +470,7 @@ const initThree = () => {
 
           // Smooth gravitational bending toward singularity
           float invR3 = 1.0 / (r * r * r + 0.08);
-          vec3 bend = (-rayPos) * invR3 * 0.15;
+          vec3 bend = (-rayPos) * invR3 * 0.112;
           rayDir = normalize(rayDir + bend);
           rayPos += rayDir * DT;
 
@@ -580,7 +582,7 @@ const initThree = () => {
   // Entrance ignite timeline
   gsap.fromTo(
     animState,
-    { exposure: 0.0, speed: 0.05 },
+    { exposure: initialPreset.exposure * .8, speed: 0.05 },
     {
       exposure: initialPreset.exposure,
       speed: initialPreset.speed,
@@ -589,68 +591,102 @@ const initThree = () => {
     }
   );
 
-  animate();
+  canvas.addEventListener('webglcontextlost', suspend);
+  canvas.addEventListener('webglcontextrestored', resume);
+  resume();
 };
 
-const animate = () => {
+const animate = (now: number) => {
   animationId = requestAnimationFrame(animate);
+  const interval = now - lastDraw;
+  const scrolling = now - lastScrollTime < 150;
+  // Leave GPU time for compositing text and cards during wheel/touch input.
+  if (interval < (isMobile || scrolling ? 32 : 15)) return;
+  updateOrbit(lastDraw ? Math.min(interval, 100) / 1000 : 0, scrolling);
+
+  // Avoid oscillating between levels after one long frame (e.g. shader compilation).
+  if (lastDraw) {
+    if (!scrolling) {
+      samples++;
+      elapsed += interval;
+    }
+    slowSamples = interval > 85 ? slowSamples + 1 : 0;
+    if ((!scrolling && samples >= 36) || slowSamples >= 3) {
+      const average = elapsed / Math.max(samples, 1);
+      const previous = pixelBudget;
+      if (slowSamples >= 3 && previous <= minPixels) {
+        suspend();
+        emit('fallback');
+        return;
+      }
+      if (slowSamples >= 3) pixelBudget = minPixels;
+      else if (average > (isMobile ? 42 : 28)) pixelBudget = Math.max(minPixels, previous * .65);
+      else if (average < (isMobile ? 35 : 19)) pixelBudget = Math.min(maxPixels, previous * 1.6);
+      if (previous !== pixelBudget) fitBuffer();
+      elapsed = samples = slowSamples = 0;
+    }
+  }
+  lastDraw = now;
 
   const time = getTime();
 
   if (planeMesh) {
     const mat = planeMesh.material as THREE.ShaderMaterial;
-    mat.uniforms.uTime.value = time;
-    mat.uniforms.uCamDrift.value.set(cameraInertia.x, cameraInertia.y);
-    mat.uniforms.uDiskLag.value.set(diskInertia.x, diskInertia.y);
-    mat.uniforms.uDrift.value.set(celestialDrift.x, celestialDrift.y, celestialDrift.rot);
-    mat.uniforms.uCamPos.value.set(animState.camX, animState.camY, animState.camZ);
-    mat.uniforms.uScrollShift.value.set(scrollDynamics.shiftX, scrollDynamics.shiftY, scrollDynamics.shiftZ);
-    mat.uniforms.uScrollRot.value.set(scrollDynamics.pitch, scrollDynamics.roll);
-    mat.uniforms.uScrollVelocity.value = scrollDynamics.velocity;
-    mat.uniforms.uScrollProgress.value = scrollDynamics.progress;
-    mat.uniforms.uIncl.value = animState.incl;
-    mat.uniforms.uRoll.value = animState.roll;
-    mat.uniforms.uSpeed.value = animState.speed;
-    mat.uniforms.uExposure.value = animState.exposure;
-    mat.uniforms.uBaseColor.value.set(animState.colorR, animState.colorG, animState.colorB);
-    mat.uniforms.uGlitch.value = animState.glitch;
+    mat.uniforms.uTime!.value = time;
+    mat.uniforms.uCamDrift!.value.set(cameraInertia.x, cameraInertia.y);
+    mat.uniforms.uDiskLag!.value.set(diskInertia.x, diskInertia.y);
+    mat.uniforms.uDrift!.value.set(celestialDrift.x, celestialDrift.y, celestialDrift.rot);
+    mat.uniforms.uCamPos!.value.set(animState.camX, animState.camY, animState.camZ);
+    mat.uniforms.uScrollShift!.value.set(scrollDynamics.shiftX, scrollDynamics.shiftY, scrollDynamics.shiftZ);
+    mat.uniforms.uScrollRot!.value.set(scrollDynamics.pitch, scrollDynamics.roll);
+    mat.uniforms.uScrollVelocity!.value = scrollDynamics.velocity;
+    mat.uniforms.uScrollProgress!.value = scrollDynamics.progress;
+    mat.uniforms.uIncl!.value = animState.incl;
+    mat.uniforms.uRoll!.value = animState.roll;
+    mat.uniforms.uSpeed!.value = animState.speed;
+    mat.uniforms.uExposure!.value = animState.exposure;
+    mat.uniforms.uBaseColor!.value.set(animState.colorR, animState.colorG, animState.colorB);
+    mat.uniforms.uGlitch!.value = animState.glitch;
   }
 
   renderer.render(scene, camera);
+  if (renderer.domElement.style.opacity === '0') renderer.domElement.style.opacity = '1';
 };
 
 const onWindowResize = () => {
-  if (!renderer || !planeMesh) return;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  renderer.setSize(w, h);
-  const drawingSize = new THREE.Vector2();
-  renderer.getDrawingBufferSize(drawingSize);
-  const mat = planeMesh.material as THREE.ShaderMaterial;
-  mat.uniforms.uResolution.value.copy(drawingSize);
+  if (renderer && animationId) fitBuffer();
 };
 
-let isTabHidden = false;
-const handleVisibilityChange = () => {
-  if (document.hidden) {
-    isTabHidden = true;
-    if (animationId) {
-      cancelAnimationFrame(animationId);
-      animationId = 0;
-    }
-  } else if (isTabHidden) {
-    isTabHidden = false;
-    if (!animationId) {
-      animationId = requestAnimationFrame(animate);
-    }
-  }
-};
+function suspend() {
+  cancelAnimationFrame(animationId);
+  animationId = 0;
+  if (renderer) renderer.domElement.style.visibility = 'hidden';
+}
+
+function resume() {
+  if (document.hidden || galleryOpen.value || animationId || !renderer || renderer.getContext().isContextLost()) return;
+  lastDraw = samples = elapsed = slowSamples = 0;
+  fitBuffer();
+  renderer.domElement.style.visibility = 'visible';
+  animationId = requestAnimationFrame(animate);
+}
+
+const handleVisibilityChange = () => document.hidden || galleryOpen.value ? suspend() : resume();
+watch(galleryOpen, handleVisibilityChange);
 
 onMounted(() => {
-  initThree();
+  try {
+    initThree();
+  } catch (error) {
+    emit('fallback');
+    console.warn('WebGL unavailable, keeping the still background.', error);
+    return;
+  }
+  if (!renderer) return;
   window.addEventListener('resize', onWindowResize, { passive: true });
   window.addEventListener('mousemove', onMouseMove, { passive: true });
   window.addEventListener('touchmove', onTouchMove, { passive: true });
+  onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('mouseover', onMouseOver, { passive: true });
   window.addEventListener('global-glitch', handleGlitch);
@@ -667,8 +703,11 @@ onUnmounted(() => {
   window.removeEventListener('global-glitch', handleGlitch);
   document.removeEventListener('visibilitychange', handleVisibilityChange);
 
-  if (renderer && containerRef.value) {
-    containerRef.value.removeChild(renderer.domElement);
+  gsap.killTweensOf([animState, celestialDrift, cameraInertia, diskInertia, scrollDynamics]);
+  if (renderer) {
+    renderer.domElement.removeEventListener('webglcontextlost', suspend);
+    renderer.domElement.removeEventListener('webglcontextrestored', resume);
+    renderer.domElement.remove();
     renderer.dispose();
   }
   if (planeMesh) {
@@ -679,7 +718,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="fixed inset-0 pointer-events-none z-0 bg-[#050608] overflow-hidden">
+  <div class="fixed inset-0 pointer-events-none z-0 overflow-hidden">
     <!-- Cinematic Gargantua Black Hole with 3D Orbital Flight Path -->
     <div ref="containerRef" class="absolute inset-0"></div>
   </div>

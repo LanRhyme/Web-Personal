@@ -1,58 +1,36 @@
-import { onMounted, onActivated, onDeactivated, nextTick } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
+import { getCurrentInstance, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
 
 export function useScrollReveal() {
-  let observer: IntersectionObserver | null = null;
+  const page = getCurrentInstance();
+  let observer: IntersectionObserver | undefined;
 
   const setup = () => {
-    if (observer) observer.disconnect();
-    observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-        } else {
-          // Use precomputed boundingClientRect from observer entry to avoid synchronous layout reflow
-          if (entry.boundingClientRect.top > window.innerHeight * 0.8) {
-            entry.target.classList.remove('is-visible');
-          }
-        }
-      });
-    }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
-
-    document.querySelectorAll('.reveal, .reveal-left, .reveal-right, .reveal-scale').forEach(el => observer.observe(el));
-  };
-
-  const reset = () => {
-    document.querySelectorAll('.reveal, .reveal-left, .reveal-right, .reveal-scale').forEach(el => {
-      el.classList.remove('is-visible');
-    });
-    if (observer) {
-      observer.disconnect();
-      observer = null;
+    const root = page?.proxy?.$el;
+    if (!(root instanceof HTMLElement) || !root.isConnected) return;
+    const items = root.querySelectorAll('.reveal, .reveal-left, .reveal-right, .reveal-scale');
+    if (!('IntersectionObserver' in window)) {
+      items.forEach(item => item.classList.add('is-visible'));
+      return;
+    }
+    observer ??= new IntersectionObserver((entries, instance) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('is-visible');
+        instance.unobserve(entry.target);
+      }
+    }, { rootMargin: '0px 0px 60px' });
+    for (const item of items) {
+      if (!item.classList.contains('is-visible')) observer.observe(item);
     }
   };
 
-  onMounted(() => {
-    nextTick(() => {
-      setTimeout(setup, 100);
-    });
-  });
-
-  onActivated(() => {
-    reset(); // reset first just in case
-    nextTick(() => {
-      setTimeout(setup, 100);
-    });
-  });
-
-  onDeactivated(() => {
-    reset();
-  });
-
-  onBeforeRouteLeave(() => {
-    // 离开页面时立刻剥离 is-visible，触发 CSS 散开/消失动画
-    reset();
-  });
-
+  const reset = () => {
+    observer?.disconnect();
+    observer = undefined;
+  };
+  onMounted(setup);
+  onActivated(setup);
+  onDeactivated(reset);
+  onBeforeUnmount(reset);
   return { setup, reset };
 }

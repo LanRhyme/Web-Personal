@@ -4,34 +4,19 @@ import projectsData from '../data/projects.json';
 import ClockCard from '../components/ClockCard.vue';
 import CalendarCard from '../components/CalendarCard.vue';
 import MeCard from '../components/MeCard.vue';
-import anime from 'animejs';
+import { reducedMotion } from '../composables/motion';
 import ParticleText from '../components/ParticleText.vue';
 import MusicCard from '../components/MusicCard.vue';
-import { ref, onMounted, onUnmounted, computed, nextTick, onActivated } from 'vue';
-import { useRouter } from 'vue-router';
+import { ref, onMounted, onUnmounted, computed, onActivated, onDeactivated, watch } from 'vue';
+
 import { useARGState } from '../composables/useARGState';
 import { useRainCycle } from '../composables/useRainCycle';
 import { useScrollReveal } from '../composables/useScrollReveal';
-import { preloadOtherPages } from '../router/index';
 
-// Load generated ASCII avatar if available
-import asciiAvatarData from '../data/avatar-ascii.json';
 
-const router = useRouter();
 const { accelerateCycle } = useRainCycle();
 
-const sysUptime = ref('');
 const hexCodes = ref<string[]>(Array.from({length: 4}, () => Math.random().toString(16).substring(2, 6).toUpperCase()));
-let uptimeInterval: number;
-
-const updateUptime = () => {
-  const now = new Date();
-  const hours = String(now.getHours()).padStart(2, '0');
-  const minutes = String(now.getMinutes()).padStart(2, '0');
-  const seconds = String(now.getSeconds()).padStart(2, '0');
-  sysUptime.value = `${hours}:${minutes}:${seconds}`;
-};
-
 interface PinnedItem {
   title: string;
   description: string;
@@ -54,47 +39,68 @@ const latestArticle = computed(() => {
   return [...articles.value].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
 });
 
-const asciiAvatar = ref(asciiAvatarData?.ascii || '');
 
-// 滚动视差：不放进响应式系统。整页 template 上有 6 处 :style 依赖 scrollY，
-// 每帧改 ref 会让 Home 整个组件重新 diff 一遍，滚动时主线程被白白吃掉。
-// 这里改成 rAF 里直接写 DOM，视觉效果完全一致。
-let scrollYRaw = 0;
-const heroTitleRef = ref<HTMLElement | null>(null);
-const heroHudRef = ref<HTMLElement | null>(null);
-const scrollHintRef = ref<HTMLElement | null>(null);
-const topologyRef = ref<HTMLElement | null>(null);
-const leftColRef = ref<HTMLElement | null>(null);
-const archiveNodeRef = ref<HTMLElement | null>(null);
 
-const applyScrollStyles = () => {
-  const y = scrollYRaw;
+const wide = matchMedia('(min-width: 768px)');
+const desktop = ref(wide.matches);
+const heroTitleRef = ref<HTMLElement>();
+const heroHudRef = ref<HTMLElement>();
+const scrollHintRef = ref<HTMLButtonElement>();
+const sysUptime = ref('');
+let clock: number | undefined;
+let frame = 0;
+let pastHero = false;
 
+function updateTime() {
+  if (!document.hidden) sysUptime.value = new Date().toTimeString().slice(0, 8);
+}
+function updateHero() {
+  frame = 0;
+  const y = Math.min(600, Math.max(0, window.scrollY));
+  if (pastHero && y === 600) return;
+  pastHero = y === 600;
   if (heroTitleRef.value) {
-    const el = heroTitleRef.value;
-    el.style.transform = `translate(calc(-50% + 55px), calc(-50% + ${y * 0.3}px)) scale(${1 + y * 0.0005})`;
-    el.style.opacity = String(Math.max(0, 1 - y / 400));
-    el.style.filter = y > 0 ? `blur(${Math.min(4, y * 0.015)}px)` : 'none';
+    heroTitleRef.value.style.transform = reducedMotion.value ? 'translate(calc(-50% + 50px), -50%)' :
+      `translate(calc(-50% + 50px), calc(-50% + ${y * .3}px)) scale(${1 + y * .0005})`;
+    const spread = reducedMotion.value ? 0 : 32 * Math.pow(Math.min(1, y / 400), 2);
+    heroTitleRef.value.style.setProperty('--spread', `${spread}px`);
+    heroTitleRef.value.style.opacity = reducedMotion.value ? '1' : String(Math.max(0, 1 - y / 400));
   }
-
   if (heroHudRef.value) {
-    heroHudRef.value.style.transform = `translateY(${y * 0.15}px)`;
-    heroHudRef.value.style.opacity = String(Math.max(0, 1 - y / 600));
+    heroHudRef.value.style.transform = reducedMotion.value ? '' : `translateY(${y * .15}px)`;
+    heroHudRef.value.style.opacity = reducedMotion.value ? '1' : String(1 - y / 600);
   }
-
   if (scrollHintRef.value) {
-    const hidden = y > 50;
-    scrollHintRef.value.classList.toggle('opacity-0', hidden);
-    scrollHintRef.value.classList.toggle('pointer-events-none', hidden);
-    scrollHintRef.value.classList.toggle('opacity-30', !hidden);
+    scrollHintRef.value.style.opacity = y > 50 ? '0' : '';
+    scrollHintRef.value.disabled = y > 50;
   }
+}
+function queueHero() {
+  if (!frame) frame = requestAnimationFrame(updateHero);
+}
+function resizeHero() {
+  pastHero = false;
+  desktop.value = wide.matches;
+  queueHero();
+}
+watch(reducedMotion, resizeHero);
+onActivated(() => {
+  resizeHero();
+  updateTime();
+  clock = window.setInterval(updateTime, 1000);
+  wide.addEventListener('change', resizeHero);
+  window.addEventListener('scroll', queueHero, { passive:true });
+});
+onDeactivated(() => {
+  clearInterval(clock);
+  cancelAnimationFrame(frame);
+  frame = 0;
+  wide.removeEventListener('change', resizeHero);
+  window.removeEventListener('scroll', queueHero);
+});
 
-  if (!isMobile.value) {
-    if (topologyRef.value) topologyRef.value.style.transform = `translateY(${y * 0.15}px)`;
-    if (leftColRef.value) leftColRef.value.style.transform = `translateY(${Math.max(0, y - 300) * 0.08}px)`;
-    if (archiveNodeRef.value) archiveNodeRef.value.style.transform = `translateX(${y * 0.05}px)`;
-  }
-};
+const archive = ref<HTMLElement>();
+const descend = () => archive.value?.scrollIntoView({ behavior: reducedMotion.value ? 'instant' : 'smooth' });
 
 const openLink = (link: string) => {
     if (link) {
@@ -115,75 +121,15 @@ const loadArticles = async () => {
   }
 };
 
-const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
-const handleResize = () => {
-  const next = window.innerWidth < 768;
-  if (next !== isMobile.value) {
-    isMobile.value = next;
-    if (next) {
-      // 移动端不做视差，清掉桌面端残留的 transform
-      [topologyRef.value, leftColRef.value, archiveNodeRef.value].forEach((el) => {
-        if (el) el.style.transform = '';
-      });
-    } else {
-      applyScrollStyles();
-    }
-  }
-};
-
-let scrollTicking = false;
-const handleScroll = () => {
-  if (!scrollTicking) {
-    requestAnimationFrame(() => {
-      scrollYRaw = window.scrollY;
-      applyScrollStyles();
-      scrollTicking = false;
-    });
-    scrollTicking = true;
-  }
-};
-
-// Rain World Heavy Rain Canvas for Footer
-const footerCanvasRef = ref<HTMLCanvasElement | null>(null);
-let footerAnimId: number;
-let cleanupFooterCanvas: (() => void) | null = null;
-
-const konamiCode = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
-let konamiIndex = 0;
-const isRedAlert = ref(false);
-
 const { addKey, hasKey, argStarted } = useARGState();
 const isFrostActive = ref(false);
-
-const handleKeyDown = (e: KeyboardEvent) => {
-  if (e.key === konamiCode[konamiIndex]) {
-    konamiIndex++;
-    if (konamiIndex === konamiCode.length) {
-      triggerRedAlert();
-      konamiIndex = 0;
-    }
-  } else {
-    konamiIndex = 0;
-  }
-};
-
-// Removed old footer canvas in favor of GlobalRain.vue
-
-const triggerRedAlert = () => {
-  if (isRedAlert.value) return;
-  isRedAlert.value = true;
-  document.documentElement.classList.add('red-alert');
-  // petTalking('ALERT: CONSOLE COMPROMISED!');
-  setTimeout(() => {
-    isRedAlert.value = false;
-    document.documentElement.classList.remove('red-alert');
-    // petTalking('System Restored. (Phew!)');
-  }, 5000);
-};
 
 const triggerMossAlert = () => {
   if (isFrostActive.value) return;
   isFrostActive.value = true;
+  glitchClickCount.value = 0;
+  hitokotoText.value = '在这个下雨的废墟中寻找哪怕是一丝的光芒。';
+  hitokotoFrom.value = 'System';
   document.documentElement.classList.add('frost-alert');
   addKey('BREATH_WHITE');
   window.dispatchEvent(new CustomEvent('arg-fragment-found', { detail: { key: 'BREATH_WHITE' } }));
@@ -360,6 +306,7 @@ const closeSlugcatEasterEgg = () => {
 };
 
 const triggerShake = () => {
+  if (reducedMotion.value) return;
   document.body.classList.add('shake-active');
   accelerateCycle();
   setTimeout(() => document.body.classList.remove('shake-active'), 150);
@@ -369,16 +316,22 @@ const hitokotoText = ref("在这个下雨的废墟中寻找哪怕是一丝的光
 const hitokotoFrom = ref("System");
 const glitchClickCount = ref(0);
 
+let quoteRequest: AbortController | undefined;
 const fetchHitokoto = async () => {
+  quoteRequest?.abort();
+  const request = quoteRequest = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 4000);
   try {
-    const res = await fetch('https://v1.hitokoto.cn');
+    const res = await fetch('https://v1.hitokoto.cn', { signal: request.signal });
     const data = await res.json();
-    if (data.hitokoto) {
+    if (typeof data.hitokoto === "string" && data.hitokoto.length <= 70) {
       hitokotoText.value = `“${data.hitokoto}”`;
       hitokotoFrom.value = data.from || 'Unknown';
     }
-  } catch (err) {
-    console.error('Hitokoto fetch error:', err);
+  } catch {
+    // Keep the local fragment available offline.
+  } finally {
+    clearTimeout(timeout);
   }
 };
 
@@ -390,12 +343,13 @@ const handleHitokotoClick = (e: MouseEvent) => {
   }
 
   if (argStarted.value && !hasKey('BREATH_WHITE')) {
+    quoteRequest?.abort();
     glitchClickCount.value++;
     if (glitchClickCount.value % 2 === 1) {
-      hitokotoText.value = "「……这里是苔鸣谷，我们正受到真理财阀无菌肃清队的合围……<span class='arg-node-trigger text-[var(--color-brand)] font-bold cursor-pointer animate-pulse hover:scale-125 inline-block mx-1 shadow-[0_0_10px_var(--color-brand)]'>❖</span>……救……」";
+      hitokotoText.value = "「……这里是苔鸣谷，我们正受到真理财阀无菌肃清队的合围……❖……救……」";
       hitokotoFrom.value = "烬·最后广播";
     } else {
-      hitokotoText.value = "「……已封锁所有下行通道，灵核剥离室负压警告……<span class='arg-node-trigger text-[var(--color-brand)] font-bold cursor-pointer animate-pulse hover:scale-125 inline-block mx-1 shadow-[0_0_10px_var(--color-brand)]'>❖</span>……有人能听到吗……」";
+      hitokotoText.value = "「……已封锁所有下行通道，灵核剥离室负压警告……❖……有人能听到吗……」";
       hitokotoFrom.value = "烬·脑域备份";
     }
   } else {
@@ -406,36 +360,8 @@ const handleHitokotoClick = (e: MouseEvent) => {
 // Scroll Reveal Logic is now handled by composable
 useScrollReveal();
 
-// Entry animations
-const triggerEntryAnimations = () => {
-  const tl = anime.timeline({
-    easing: 'easeOutQuad',
-    duration: 800
-  });
-  tl.add({
-    targets: '.anime-fade-up',
-    translateY: [30, 0],
-    opacity: [0, 1],
-    delay: anime.stagger(100, {start: 50})
-  })
-  .add({
-    targets: '.anime-glitch',
-    opacity: [0, 1],
-    duration: 500,
-    easing: 'linear',
-    delay: anime.stagger(80)
-  }, '-=500');
-};
-
-onActivated(() => {
-  nextTick(() => {
-    triggerEntryAnimations();
-  });
-});
-
-onMounted(async () => {
-  await loadArticles();
-  
+onMounted(() => {
+  void loadArticles();
   if (argStarted.value && !hasKey('BREATH_WHITE')) {
     hitokotoText.value = "地表数据流受阻。检测到非自然波频阻断。系统正尝试截获微弱信号……";
     hitokotoFrom.value = "SYS.WARN";
@@ -443,91 +369,22 @@ onMounted(async () => {
     fetchHitokoto();
   }
   
-  updateUptime();
-  uptimeInterval = window.setInterval(updateUptime, 1000);
-  
-  preloadOtherPages();
-  
-  karmaSVGs.forEach(src => {
-    const img = new Image();
-    img.src = src;
-  });
-  
-  window.addEventListener('resize', handleResize);
-  window.addEventListener('scroll', handleScroll, { passive: true });
-  window.addEventListener('keydown', handleKeyDown);
-  handleResize();
-  handleScroll();
-
-  nextTick(() => {
-    triggerEntryAnimations();
-
-    // Repel Effect (Active on Desktop, with RAF throttle & cached rects)
-    const glassElements = Array.from(document.querySelectorAll('.cyber-glass')) as HTMLElement[];
-    let cachedCenters: { el: HTMLElement, x: number, y: number }[] = [];
-    
-    const updateCenters = () => {
-      if (isMobile.value) return;
-      cachedCenters = glassElements.map(el => {
-        const rect = el.getBoundingClientRect();
-        return { el, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      });
-    };
-    updateCenters();
-    window.addEventListener('resize', updateCenters, { passive: true });
-
-    let repelPending = false;
-    const handleRepel = (e: MouseEvent) => {
-      if (isMobile.value || repelPending) return;
-      repelPending = true;
-      requestAnimationFrame(() => {
-        repelPending = false;
-        const mouseX = e.clientX;
-        const mouseY = e.clientY;
-        for (let i = 0; i < cachedCenters.length; i++) {
-          const item = cachedCenters[i];
-          const distX = mouseX - item.x;
-          const distY = mouseY - item.y;
-          const distSq = distX * distX + distY * distY;
-          if (distSq < 62500) { // 250 * 250
-            const distance = Math.sqrt(distSq);
-            const force = (250 - distance) / 250;
-            const moveX = -(distX / distance) * force * 12;
-            const moveY = -(distY / distance) * force * 12;
-            item.el.style.transform = `translate3d(${moveX.toFixed(1)}px, ${moveY.toFixed(1)}px, 0)`;
-          } else if (item.el.style.transform && item.el.style.transform !== 'translate3d(0px, 0px, 0px)') {
-            item.el.style.transform = 'translate3d(0px, 0px, 0px)';
-          }
-        }
-      });
-    };
-    window.addEventListener('mousemove', handleRepel, { passive: true });
-    (window as any)._cleanupRepel = () => {
-      window.removeEventListener('mousemove', handleRepel);
-      window.removeEventListener('resize', updateCenters);
-    };
-  });
 });
-
-onUnmounted(() => {
-  window.removeEventListener('resize', handleResize);
-  window.removeEventListener('scroll', handleScroll);
-  if ((window as any)._cleanupRepel) (window as any)._cleanupRepel();
-});
+onUnmounted(() => quoteRequest?.abort());
 </script>
 
 <template>
-  <div class="w-full font-sans text-[var(--color-text)] flex flex-col gap-16 sm:gap-24 pb-24 pt-[40px] sm:pt-[56px] md:pt-[72px]">
+  <div class="home overflow-x-clip w-full font-sans text-[var(--color-text)] flex flex-col gap-16 sm:gap-24 pb-24 pt-[40px] sm:pt-[56px] md:pt-[72px]">
     
     <!-- Hero Section (Parallax & Typographic) -->
-    <section class="h-[85vh] w-full relative overflow-hidden flex flex-col justify-center items-center -mt-[40px] sm:-mt-[56px] md:-mt-[72px]">
+    <section class="h-[85svh] w-full relative overflow-hidden flex flex-col justify-center items-center -mt-[40px] sm:-mt-[56px] md:-mt-[72px]">
       
       <!-- TITLE ONLY: Absolutely Centered (Vertically & Horizontally) -->
       <div 
-        v-if="!isMobile"
+        v-if="desktop"
         ref="heroTitleRef"
         class="absolute top-[45%] left-1/2 z-20 flex flex-col items-center w-full pointer-events-none will-change-transform"
-        style="transform: translate(calc(-50% + 55px), -50%);"
+        style="transform: translate(calc(-50% + 50px), -50%);"
       >
         <div class="anime-fade-up">
           <h1 class="w-full max-w-[850px] m-0 p-0 pointer-events-auto cursor-pointer no-cursor-snap transition-transform hover:scale-[1.02] active:scale-[0.98]" @click="triggerShake">
@@ -585,7 +442,11 @@ onUnmounted(() => {
             </div>
             <transition name="glitch-fade" mode="out-in">
               <div :key="hitokotoText" class="w-full">
-                <div class="font-art text-lg md:text-xl text-[var(--color-text)] leading-relaxed italic opacity-90 glitch-hover hitokoto-text" v-html="hitokotoText">
+                <div class="font-art text-lg md:text-xl text-[var(--color-text)] leading-relaxed italic opacity-90 glitch-hover hitokoto-text" >
+                  <template v-if="argStarted && !hasKey('BREATH_WHITE') && glitchClickCount">
+                    {{ hitokotoText.split('❖')[0] }}<b class="arg-node-trigger animate-pulse">❖</b>{{ hitokotoText.split('❖')[1] }}
+                  </template>
+                  <template v-else>{{ hitokotoText }}</template>
                 </div>
                 <div class="text-right mt-3 text-xs font-mono tracking-widest text-[var(--color-text-dim)]">
                   - {{ hitokotoFrom }}
@@ -597,14 +458,14 @@ onUnmounted(() => {
       </div>
       
       <!-- Scroll Indicator -->
-      <div 
+      <button type="button" @click="descend"
         ref="scrollHintRef"
-        class="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 opacity-30 transition-opacity duration-500"
+        class="absolute z-20 bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 opacity-40 transition-opacity duration-500"
       >
         <div class="text-[10px] font-mono tracking-[0.3em] text-[var(--color-brand)] animate-pulse">DESCEND</div>
         <div class="w-[1px] h-12 bg-gradient-to-b from-[var(--color-brand)] to-transparent"></div>
-      </div>
-      
+      </button>
+
       <!-- Frost Alert UI -->
       <transition name="page">
         <div v-if="isFrostActive" class="absolute inset-0 z-50 flex items-center justify-center pointer-events-none bg-black/80 backdrop-blur-md">
@@ -620,12 +481,10 @@ onUnmounted(() => {
     </section>
 
     <!-- Staggered Main Content (Floating Debris Layout) -->
-    <section class="w-full max-w-[1400px] mx-auto px-4 md:px-12 relative mt-[8vh] md:mt-[25vh]">
+    <section ref="archive" class="w-full max-w-[1400px] mx-auto px-4 md:px-12 relative scroll-mt-28">
       
       <!-- Corrupted Topology Lines Background (Iterator Neuromatrix) -->
-      <div 
-        ref="topologyRef"
-        class="absolute inset-0 pointer-events-none z-0 opacity-20 will-change-transform"
+      <div class="absolute inset-0 pointer-events-none z-0 opacity-20"
       >
         <svg class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
           <defs>
@@ -642,7 +501,7 @@ onUnmounted(() => {
               </feMerge>
             </filter>
           </defs>
-          <path d="M 100,100 L 250,150 L 300,400 L 500,450 L 700,200 L 900,250" fill="none" stroke="url(#neonGradient)" stroke-width="1.5" stroke-dasharray="10 5 2 5" filter="url(#glow)" class="animate-pulse" />
+          <path d="M 100,100 L 250,150 L 300,400 L 500,450 L 700,200 L 900,250" fill="none" stroke="url(#neonGradient)" stroke-width="1.5" stroke-dasharray="10 5 2 5" filter="url(#glow)" />
           <path d="M 800,100 L 700,300 L 800,600 L 1000,700" fill="none" stroke="var(--color-border)" stroke-width="1" stroke-dasharray="5 5" />
           <path d="M 50,500 L 200,600 L 350,550 L 400,800" fill="none" stroke="url(#neonGradient)" stroke-width="2" stroke-dasharray="20 10" filter="url(#glow)" opacity="0.5" />
           
@@ -658,9 +517,7 @@ onUnmounted(() => {
       <div class="flex flex-col md:flex-row flex-wrap justify-center items-start gap-8 md:gap-16 relative">
         
         <!-- Identity & Modules (Scattered on Desktop) -->
-        <div 
-          ref="leftColRef"
-          class="w-full md:w-[30%] flex flex-col gap-6 md:gap-8 md:mt-24 z-20 will-change-transform"
+        <div class="w-full md:w-[30%] flex flex-col gap-6 md:gap-8 md:mt-24 z-20 will-change-transform"
         >
           <div class="reveal-left"><div class="cyber-glass p-1 transform md:-rotate-1 hover:rotate-0 transition-all duration-500"><MeCard /></div></div>
           <div class="reveal-left" style="transition-delay: 100ms;"><div class="cyber-glass p-1 transform md:rotate-2 hover:rotate-0 transition-all duration-500 md:ml-[-10%]"><ClockCard /></div></div>
@@ -673,7 +530,7 @@ onUnmounted(() => {
           
           <!-- Route Buttons as Holographic Terminals -->
           <div class="flex flex-col gap-6 relative">
-            <div ref="archiveNodeRef" class="absolute -top-12 -left-8 font-art text-[60px] md:text-[100px] leading-none opacity-[0.03] text-[var(--color-text)] pointer-events-none z-[-1] tracking-tighter whitespace-nowrap will-change-transform">
+            <div class="absolute hidden md:block -top-12 -left-8 font-art text-[60px] md:text-[100px] leading-none opacity-[0.03] text-[var(--color-text)] pointer-events-none z-[-1] tracking-tighter whitespace-nowrap will-change-transform">
               ARCHIVE_NODE
             </div>
 
@@ -877,6 +734,18 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(16px) }
+}
+.anime-fade-up { animation: arrive .75s ease-out both }
+.anime-glitch { animation: arrive .6s .16s ease-out both }
+@media (max-height: 710px) and (min-width: 768px) {
+  .anime-glitch { display:none }
+  .hitokoto-text { font-size:14px }
+}
+@media (max-height: 540px) {
+  .home > section:first-child { min-height: 460px }
+}
 @keyframes heavyShake {
   0% { transform: translate(0, 0) rotate(0deg); filter: hue-rotate(0deg); }
   25% { transform: translate(-10px, 10px) rotate(-1deg); filter: hue-rotate(90deg) invert(0.2); }

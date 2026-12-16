@@ -3,9 +3,9 @@ import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { useRainCycle } from '../composables/useRainCycle';
 
 const rainCanvasRef = ref<HTMLCanvasElement | null>(null);
-const containerRef = ref<HTMLElement | null>(null);
 const stormVignetteRef = ref<HTMLElement | null>(null);
 let animId: number;
+const listeners = new AbortController();
 
 // 低于这个强度就当“没下雨”，整块画布停止渲染
 const DRY_THRESHOLD = 0.035;
@@ -111,7 +111,7 @@ onMounted(() => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
   resize();
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', resize, {signal:listeners.signal});
 
   // 1. Cascading Downpour Curtains (Rain World Distant Foggy Water Curtains)
   const curtainCount = isMobile ? 4 : 8;
@@ -299,7 +299,11 @@ onMounted(() => {
     if (!canvas) return;
 
     const now = performance.now();
-    const dt = Math.min(0.1, (now - lastFrameTime) / 1000);
+    if (now - lastFrameTime < (isMobile ? 32 : 15)) {
+      animId = requestAnimationFrame(animate);
+      return;
+    }
+    const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
     lastFrameTime = now;
 
     const currentInt = intensity.value;
@@ -322,7 +326,7 @@ onMounted(() => {
       const curtainStrength = Math.min(1.0, (currentInt - 0.35) / 0.65);
 
       for (let i = 0; i < curtains.length; i++) {
-        const c = curtains[i];
+        const c = curtains[i]!;
         c.phase += c.speed * dt * (0.8 + currentInt * 0.8);
 
         // Soft, foggy vertical curtain band
@@ -338,7 +342,7 @@ onMounted(() => {
         // Diffused vertical streaming water rib-lines
         ctx.strokeStyle = `rgba(215, 235, 255, ${c.opacity * curtainStrength * 0.18})`;
         for (let k = 0; k < c.subStreams.length; k++) {
-          const sub = c.subStreams[k];
+          const sub = c.subStreams[k]!;
           const streamX = c.x + sub.offset;
           const yHead = ((c.phase * sub.speedMult * 38) % (logicalH + 300)) - 150;
 
@@ -356,7 +360,7 @@ onMounted(() => {
     // ==============================================================
     if (currentInt > 0.25) {
       for (let i = 0; i < mistPuffs.length; i++) {
-        const puff = mistPuffs[i];
+        const puff = mistPuffs[i]!;
         const mistAlpha = puff.alpha * (currentInt - 0.2) * 0.16;
 
         const grad = ctx.createRadialGradient(puff.x, puff.y, 0, puff.x, puff.y, puff.radius * (0.8 + currentInt * 0.5));
@@ -384,14 +388,14 @@ onMounted(() => {
     // ==============================================================
     const activeDrops = Math.max(8, Math.floor(MAX_DROPS * Math.min(1.0, currentInt * 1.15)));
     for (let i = 0; i < activeDrops; i++) {
-      const drop = drops[i];
+      const drop = drops[i]!;
       const speedMult = 0.75 + currentInt * 0.95;
       const curSpeed = drop.speed * speedMult;
       const curLength = drop.length * (0.65 + currentInt * 0.85);
 
-      drop.y += curSpeed;
+      drop.y += curSpeed * dt * 60;
 
-      const sprite = sprites[drop.layer];
+      const sprite = sprites[drop.layer]!;
       const alpha = Math.min(0.95, drop.opacity * (0.32 + currentInt * 0.75));
       ctx.globalAlpha = alpha;
       ctx.drawImage(sprite, drop.x - drop.thickness / 2, drop.y - curLength, drop.thickness, curLength);
@@ -423,7 +427,7 @@ onMounted(() => {
     // PHASE D: Explosive Ground Splashes (Sharp, bright droplets)
     // ==============================================================
     for (let i = splashes.length - 1; i >= 0; i--) {
-      const s = splashes[i];
+      const s = splashes[i]!;
       const splashAlpha = (s.life / s.maxLife) * (0.45 + currentInt * 0.55);
       ctx.fillStyle = `rgba(255, 255, 255, ${splashAlpha})`;
 
@@ -431,10 +435,10 @@ onMounted(() => {
       ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
       ctx.fill();
 
-      s.x += s.vx;
-      s.y += s.vy;
-      s.vy += 0.38;
-      s.life -= 0.052;
+      s.x += s.vx * dt * 60;
+      s.y += s.vy * dt * 60;
+      s.vy += 0.38 * dt * 60;
+      s.life -= 0.052 * dt * 60;
 
       if (s.life <= 0) {
         splashes.splice(i, 1);
@@ -447,8 +451,8 @@ onMounted(() => {
     if (currentInt > 0.45) {
       const rivuletAlpha = Math.min(0.55, (currentInt - 0.45) * 0.85);
       for (let i = 0; i < rivulets.length; i++) {
-        const r = rivulets[i];
-        r.y += r.speed * (0.7 + currentInt * 0.8);
+        const r = rivulets[i]!;
+        r.y += r.speed * (0.7 + currentInt * 0.8) * dt * 60;
         r.wobble += dt * 3;
 
         const wobX = r.x + Math.sin(r.y * 0.04 + r.wobble) * 3.5;
@@ -530,7 +534,7 @@ onMounted(() => {
   });
 
   // DRY 阶段画布是静止的，挂载时不必启动循环
-  document.addEventListener('visibilitychange', handleVisibilityChange);
+  document.addEventListener('visibilitychange', handleVisibilityChange, {signal:listeners.signal});
   if (intensity.value > DRY_THRESHOLD) {
     animId = requestAnimationFrame(animate);
   }
@@ -538,13 +542,12 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (animId) cancelAnimationFrame(animId);
-  document.removeEventListener('visibilitychange', handleVisibilityChange);
+  listeners.abort();
 });
 </script>
 
 <template>
   <div 
-    ref="containerRef"
     class="fixed inset-0 z-[99998] pointer-events-none overflow-hidden"
   >
     <!-- Rain World Atmospheric Color Grading & Desaturation Filter -->

@@ -1,20 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
-
+import { onMounted, onUnmounted, ref } from 'vue';
 const footerRef = ref<HTMLElement | null>(null);
-const route = useRoute();
-
-// 监听路由变化，一旦开始切换页面，立刻强制页脚播放消失动画
-// 这样可以避免从短页面切换到长页面时，页脚被瞬间挤到屏幕外面导致“突然消失”的撕裂感
-watch(() => route.path, () => {
-  if (footerRef.value) {
-    footerRef.value.classList.remove('is-visible');
-  }
-});
-
+let observer: IntersectionObserver;
 onMounted(() => {
-  const observer = new IntersectionObserver((entries) => {
+  observer = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
       // 只要露出超过 10%，就显示；一旦低于 10%（比如向上滚动离开时），就立刻移除 class 触发消失动画
       if (entry.isIntersecting && entry.intersectionRatio > 0.1) {
@@ -31,6 +20,7 @@ onMounted(() => {
     observer.observe(footerRef.value);
   }
 });
+onUnmounted(() => observer?.disconnect());
 </script>
 
 <template>
@@ -65,13 +55,12 @@ onMounted(() => {
 
 <style scoped>
 .footer-reveal {
+  overflow: clip;
   opacity: 0;
-  transform: translateY(20px);
   transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .footer-reveal.is-visible {
   opacity: 0.7; /* Original opacity limit */
-  transform: translateY(0);
 }
 
 .footer-left {

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import projectsData from '../data/projects.json';
-import { ref, onMounted, onUnmounted, computed } from 'vue';
+import { ref } from 'vue';
 import { useARGState } from '../composables/useARGState';
 import { useScrollReveal } from '../composables/useScrollReveal';
 import ParticleSymbol from '../components/ParticleSymbol.vue';
-import ContentLoader from '../components/ContentLoader.vue';
 import CyberImage from '../components/CyberImage.vue';
 
 interface Project {
@@ -28,10 +27,6 @@ const clickSequence = ref<number[]>([]);
 const isShakeActive = ref(false);
 const hoveredIndex = ref<number | null>(null);
 
-const isLoaded = ref(false);
-const projectImages = computed(() => {
-  return projects.map(p => getImageUrl(p.image)).filter(Boolean).slice(0, 4);
-});
 
 const symbols = {
   form: 'M50 25 C30 25 20 40 20 50 C20 65 35 75 50 75 C65 75 80 65 80 50 C80 40 70 25 50 25 M35 45 L45 55 L65 35',
@@ -63,28 +58,8 @@ const playSynthTone = (freq: number, duration: number, type: OscillatorType = 's
   }
 };
 
-const scrollY = ref(0);
-let scrollTicking = false;
-const handleScroll = () => {
-  if (!scrollTicking) {
-    requestAnimationFrame(() => {
-      scrollY.value = window.scrollY;
-      scrollTicking = false;
-    });
-    scrollTicking = true;
-  }
-};
 
 useScrollReveal();
-
-onMounted(() => {
-  window.addEventListener('scroll', handleScroll, { passive: true });
-  handleScroll();
-});
-
-onUnmounted(() => {
-  window.removeEventListener('scroll', handleScroll);
-});
 
 const handleProjectClick = (index: number) => {
   if (argStarted.value && !hasKey('CHORD_PATTERN')) {
@@ -128,16 +103,14 @@ const handleProjectClick = (index: number) => {
       SYS.DEPLOYMENT_NODES // 0x{{ Math.random().toString(16).substring(2, 6).toUpperCase() }}
     </div>
 
-    <ContentLoader v-if="!isLoaded" :images="projectImages" @complete="isLoaded = true" />
 
-    <div v-show="isLoaded" class="max-w-[1400px] mx-auto px-4 md:px-12 py-12 md:py-20 relative z-10 transition-opacity duration-700" :class="{ 'opacity-0': !isLoaded, 'opacity-100': isLoaded }">
+    <div class="max-w-[1400px] mx-auto px-4 md:px-12 py-12 md:py-20 relative z-10">
       
       <!-- Enhanced Hero Section -->
       <div class="relative mb-16 md:mb-24 flex flex-col md:flex-row md:justify-between md:items-end gap-6 pt-12 md:pt-0">
         <!-- Parallax Background Watermark -->
         <div 
           class="absolute -top-10 md:-top-20 -left-4 md:-left-8 font-art text-[80px] md:text-[140px] leading-none opacity-[0.03] text-[var(--color-text)] pointer-events-none z-[-1] tracking-tighter whitespace-nowrap will-change-transform"
-          :style="{ transform: `translateX(${scrollY * 0.1}px)` }"
         >
           DEPLOY
         </div>

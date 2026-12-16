@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick } from 'vue';
+import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useARGState } from '../composables/useARGState';
-import ContentLoader from '../components/ContentLoader.vue';
 import CyberImage from '../components/CyberImage.vue';
 import Prism from 'prismjs';
 
-const isLoaded = ref(false);
+const content = ref<HTMLElement | null>(null);
 
 interface ArticleConfig {
   title?: string;
@@ -57,7 +56,8 @@ const getImageUrl = (path: string | undefined) => {
 };
 
 const goBack = () => {
-  router.back();
+  if (window.history.state?.back) router.back();
+  else router.replace('/articles');
 };
 
 const escapeHtml = (str: string): string => {
@@ -73,7 +73,7 @@ const marked = (text: string): string => {
   let html = text;
 
   const codeBlocks: string[] = [];
-  html = html.replace(/```(.*)\r?\n([\s\S]*?)```/g, (match, lang, code) => {
+  html = html.replace(/```(.*)\r?\n([\s\S]*?)```/g, (_match, lang, code) => {
     const language = lang ? lang.trim() : 'plaintext';
     const escapedCode = escapeHtml(code.trimEnd());
     const placeholder = `__CODE_BLOCK_${codeBlocks.length}__`;
@@ -82,7 +82,7 @@ const marked = (text: string): string => {
   });
 
   const inlineCodes: string[] = [];
-  html = html.replace(/`([^`\n]+)`/g, (match, code) => {
+  html = html.replace(/`([^`\n]+)`/g, (_match, code) => {
     const placeholder = `__INLINE_CODE_${inlineCodes.length}__`;
     inlineCodes.push(`<code>${escapeHtml(code)}</code>`);
     return placeholder;
@@ -95,7 +95,7 @@ const marked = (text: string): string => {
   html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
   html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
 
-  html = html.replace(/!\[(.*?)\]\((.*?)\)/g, (match, alt, src) => {
+  html = html.replace(/!\[(.*?)\]\((.*?)\)/g, (_match, alt, src) => {
     const fullUrl = src.startsWith('http') ? src : `/blogs/${slug.value}/${src}`;
     return `<img alt="${alt}" src="${fullUrl}" loading="lazy" decoding="async" class="blog-img" />`;
   });
@@ -130,11 +130,11 @@ const marked = (text: string): string => {
   html = paragraphs.join('\n');
 
   html = html.replace(/__INLINE_CODE_(\d+)__/g, (match, index) => {
-    return inlineCodes[parseInt(index)];
+    return inlineCodes[parseInt(index)] ?? match;
   });
 
   html = html.replace(/__CODE_BLOCK_(\d+)__/g, (match, index) => {
-    return codeBlocks[parseInt(index)];
+    return codeBlocks[parseInt(index)] ?? match;
   });
 
   html = html.replace(/<br><\/p>/g, '</p>');
@@ -142,10 +142,10 @@ const marked = (text: string): string => {
   return html;
 };
 
-const renderMarkdown = () => {
+const renderedMarkdown = computed(() => {
   if (!article.value) return '';
   return marked(article.value.markdown);
-};
+});
 
 const handleCopyCode = async (event: Event) => {
   const btn = (event.target as HTMLElement).closest('.copy-btn') as HTMLButtonElement;
@@ -166,30 +166,35 @@ const handleCopyCode = async (event: Event) => {
   }
 };
 
-onMounted(async () => {
-  try {
-    const configRes = await fetch(`/blogs/${encodeURIComponent(slug.value)}/config.json`, { cache: 'no-store' });
-    const mdRes = await fetch(`/blogs/${encodeURIComponent(slug.value)}/index.md`, { cache: 'no-store' });
+const controller = new AbortController();
+onUnmounted(() => controller.abort());
 
-    if (!mdRes.ok) {
+onMounted(async () => {
+  const base = `/blogs/${encodeURIComponent(slug.value)}`;
+  const options = { cache: 'no-store', signal: controller.signal } as const;
+  try {
+    const [configRes, mdRes] = await Promise.all([
+      fetch(`${base}/config.json`, options),
+      fetch(`${base}/index.md`, options),
+    ]);
+    if (!mdRes.ok || mdRes.headers.get('content-type')?.includes('text/html')) {
       error.value = '文章不存在';
       return;
     }
-
-    const config: ArticleConfig = configRes.ok ? await configRes.json() : {};
-    const markdown = await mdRes.text();
-
+    const [config, markdown] = await Promise.all([
+      configRes.ok && !configRes.headers.get('content-type')?.includes('text/html')
+        ? configRes.json() as Promise<ArticleConfig> : {},
+      mdRes.text(),
+    ]);
+    if (controller.signal.aborted) return;
     article.value = { config, markdown };
-
+    loading.value = false;
     await nextTick();
-
-    document.querySelectorAll('.blog-content pre code[class*="language-"]').forEach((block) => {
-      Prism.highlightElement(block as HTMLElement);
-    });
-    document.querySelectorAll('.blog-content').forEach(el => {
-      el.addEventListener('click', handleCopyCode);
+    content.value?.querySelectorAll<HTMLElement>('pre code[class*="language-"]').forEach(block => {
+      Prism.highlightElement(block);
     });
   } catch (e) {
+    if (controller.signal.aborted) return;
     error.value = '加载失败';
     console.error(e);
   } finally {
@@ -201,9 +206,10 @@ onMounted(async () => {
 <template>
   <div class="min-h-screen w-full bg-transparent transition-colors duration-500 font-sans">
     
-    <ContentLoader v-if="!isLoaded" :ready="!loading" @complete="isLoaded = true" />
-
-    <div v-show="isLoaded" class="transition-opacity duration-700 w-full min-h-screen" :class="{ 'opacity-0': !isLoaded, 'opacity-100': isLoaded }">
+    <div v-if="loading" role="status" class="grid min-h-screen place-items-center font-mono text-[var(--color-text-dim)]">
+      [ READING LOG... ]
+    </div>
+    <div v-else class="w-full min-h-screen">
       <div v-if="error" class="flex flex-col items-center justify-center min-h-screen">
         <div class="w-16 h-16 border border-red-500 text-red-500 flex items-center justify-center mb-4 cyber-glass">
           <i class="fas fa-exclamation-triangle text-xl"></i>
@@ -243,7 +249,7 @@ onMounted(async () => {
         // {{ article.config.summary }}
       </div>
 
-      <div class="blog-content text-[var(--color-text)] text-[16px] md:text-[20px] leading-relaxed md:leading-loose" style="font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', '微软雅黑', sans-serif;" v-html="marked(article.markdown)"></div>
+      <div class="blog-content text-[var(--color-text)] text-[16px] md:text-[20px] leading-relaxed md:leading-loose" style="font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', '微软雅黑', sans-serif;" ref="content" @click="handleCopyCode" v-html="renderedMarkdown"></div>
 
       <!-- ARG Hidden Text -->
       <div 

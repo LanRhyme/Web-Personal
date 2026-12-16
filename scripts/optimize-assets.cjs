@@ -151,4 +151,5 @@ function rewriteDataFiles() {
 console.log(`[assets] 开始处理 ${PUBLIC_DIR}${canConvert ? '' : '（未检测到 ImageMagick，仅改写路径）'}`);
 collectAndConvert();
 rewriteDataFiles();
+if (canConvert) require('./gallery-previews.cjs')(PUBLIC_DIR, DATA_DIR, MAGICK);
 console.log('[assets] 完成');

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { reducedMotion } from '../composables/motion';
 
 const props = defineProps({
   text: {
@@ -82,7 +83,7 @@ const stopScramble = () => {
       
     iterations++;
     if (iterations >= maxIterations) {
-      clearInterval(decodeInterval);
+      if (decodeInterval) clearInterval(decodeInterval);
       displayText.value = targetText;
     }
   }, 20);
@@ -156,7 +157,7 @@ const handleMouseDown = () => {
 
 const handleMouseUp = (e: MouseEvent) => {
   targetClickForce = 0;
-  
+  if (reducedMotion.value) return;
   if (shatterLevel.value === 0) {
     shatterLevel.value = 1;
     triggerShatterStage(shatterLevel.value);
@@ -191,7 +192,14 @@ const triggerShatterStage = (level: number) => {
   }
 };
 
-const animate = () => {
+let lastFrame = 0;
+const animate = (now: number) => {
+  // Limit idle drift while keeping the spring responsive on hover and click.
+  if (!isHovering && !shatterLevel.value && Math.abs(mouseX) + Math.abs(mouseY) < .01 && now - lastFrame < 40) {
+    rafId = requestAnimationFrame(animate);
+    return;
+  }
+  lastFrame = now;
   // Smoothly interpolate mouse position (easing)
   mouseX += (targetMouseX - mouseX) * 0.1;
   mouseY += (targetMouseY - mouseY) * 0.1;
@@ -201,14 +209,15 @@ const animate = () => {
 
   const time = Date.now() * 0.001;
 
+  const drift = window.innerWidth < 768 ? 1.5 : 3;
   shards.forEach((shard, index) => {
     // Parallax max offset - Compress layers together when clicked
     const baseMaxOffset = shard.z === 1 ? 15 : 40; 
     const maxOffset = baseMaxOffset * (1 - clickForce * 0.8);
     
     // Slight continuous floating drift
-    const driftX = Math.sin(time + shard.id) * 3 * (1 - clickForce * 0.5);
-    const driftY = Math.cos(time + shard.id * 1.5) * 3 * (1 - clickForce * 0.5);
+    const driftX = Math.sin(time + shard.id) * drift * (1 - clickForce * 0.5);
+    const driftY = Math.cos(time + shard.id * 1.5) * drift * (1 - clickForce * 0.5);
     
     // Base parallax
     const baseTx = mouseX * maxOffset * shard.speed * 20 + driftX;
@@ -266,7 +275,7 @@ let isVisible = true;
 let observer: IntersectionObserver | null = null;
 
 const startAnimation = () => {
-  if (!rafId && isVisible && !document.hidden) {
+  if (!reducedMotion.value && !rafId && isVisible && !document.hidden) {
     rafId = requestAnimationFrame(animate);
   }
 };
@@ -286,11 +295,16 @@ const handleVisibilityChange = () => {
   }
 };
 
+watch(reducedMotion, (reduce) => {
+  if (!reduce) return startAnimation();
+  stopAnimation();
+  for (const shard of shardRefs.value) shard.style.transform = '';
+});
 onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilityChange);
   if (wrapperRef.value && typeof IntersectionObserver !== 'undefined') {
     observer = new IntersectionObserver(([entry]) => {
-      isVisible = entry.isIntersecting;
+      isVisible = !!entry?.isIntersecting;
       if (isVisible) {
         startAnimation();
       } else {
@@ -304,6 +318,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  clearTimeout(autoReassembleTimer);
   stopAnimation();
   if (observer) {
     observer.disconnect();
@@ -335,12 +350,12 @@ onUnmounted(() => {
     <span class="sr-only">{{ text }}</span>
 
     <!-- Base Dim Text -->
-    <div class="text-base text-transparent bg-clip-text bg-gradient-to-r from-white/10 to-[rgba(255,255,255,0.05)] relative z-0">
+    <div aria-hidden="true" class="text-base text-transparent bg-clip-text bg-gradient-to-r from-white/10 to-[rgba(255,255,255,0.05)] relative z-0">
       {{ displayText }}
     </div>
 
     <!-- Shattered Glass Fragments -->
-    <div class="shards-container absolute inset-0 z-10 w-full h-full perspective-[1000px]">
+    <div aria-hidden="true" class="shards-container absolute inset-0 z-10 w-full h-full perspective-[1000px]">
       <div 
         v-for="(shard, index) in shards" 
         :key="shard.id"
@@ -348,6 +363,7 @@ onUnmounted(() => {
         class="shard absolute inset-0 w-full h-full transition-shadow duration-300"
         :class="{ 'is-overlay': shard.z > 1 }"
         :style="{
+          translate: `calc(var(--spread, 0px) * ${shard.bx}) calc(var(--spread, 0px) * ${shard.by})`,
           clipPath: shard.path,
           zIndex: shard.z
         }"
@@ -402,8 +418,7 @@ onUnmounted(() => {
 }
 
 .shard.is-overlay {
-  backdrop-filter: blur(16px) brightness(1.15);
-  -webkit-backdrop-filter: blur(16px) brightness(1.15);
+  background-image: linear-gradient(120deg, transparent, #ffffff0c, transparent);
   background: rgba(255, 255, 255, 0.03);
   box-shadow: 0 10px 30px -10px rgba(91, 212, 162, 0.2);
 }

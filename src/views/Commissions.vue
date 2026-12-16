@@ -4,16 +4,14 @@
     <div class="hud-corner hud-tl hidden md:block"></div>
     <div class="hud-corner hud-tr hidden md:block"></div>
 
-    <ContentLoader v-if="!isLoaded" :images="commissionImages" @complete="isLoaded = true" />
 
-    <div v-show="isLoaded" class="w-full flex flex-col items-center gap-12 md:gap-16 max-w-[1400px] mx-auto px-4 md:px-12 py-12 md:py-20 relative z-10 transition-opacity duration-700" :class="{ 'opacity-0': !isLoaded, 'opacity-100': isLoaded }">
+    <div class="w-full flex flex-col items-center gap-12 md:gap-16 max-w-[1400px] mx-auto px-4 md:px-12 py-12 md:py-20 relative z-10">
 
       <!-- Enhanced Hero Section -->
       <div class="w-full relative mb-12 md:mb-16 flex flex-col pt-8 md:pt-0 border-b border-[var(--color-border)] pb-4 md:pb-6">
         <!-- Parallax Background Watermark -->
         <div 
           class="absolute -top-10 md:-top-20 -left-4 md:-left-8 font-art text-[60px] md:text-[120px] leading-none opacity-[0.03] text-[var(--color-text)] pointer-events-none z-[-1] tracking-tighter whitespace-nowrap will-change-transform"
-          :style="{ transform: `translateX(${scrollY * 0.1}px)` }"
         >
           COMMISSION
         </div>
@@ -255,13 +253,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, computed } from 'vue';
+import { ref, reactive } from 'vue';
 import { useScrollReveal } from '../composables/useScrollReveal';
 import commissionsData from '../data/commissions.json';
-import ContentLoader from '../components/ContentLoader.vue';
 import CyberImage from '../components/CyberImage.vue';
 
-const isLoaded = ref(false);
 
 interface CommissionItem {
   title: string;
@@ -282,10 +278,6 @@ const showPaymentModal = ref(false);
 const showImageModal = ref(false);
 const modalImageUrl = ref('');
 
-const commissionImages = computed(() => {
-  const imgs = priceList.flatMap(item => item.images);
-  return imgs.map(img => getImageUrl(img)).filter(Boolean).slice(0, 4);
-});
 
 const getImageUrl = (path: string) => {
   if (path.startsWith('http')) return path;
@@ -302,26 +294,7 @@ const closeImageModal = () => {
   modalImageUrl.value = '';
 };
 
-const scrollY = ref(0);
-let scrollTicking = false;
-const handleScroll = () => {
-  if (!scrollTicking) {
-    requestAnimationFrame(() => {
-      scrollY.value = window.scrollY;
-      scrollTicking = false;
-    });
-    scrollTicking = true;
-  }
-};
 
 useScrollReveal();
 
-onMounted(() => {
-  window.addEventListener('scroll', handleScroll, { passive: true });
-  handleScroll();
-});
-
-onUnmounted(() => {
-  window.removeEventListener('scroll', handleScroll);
-});
 </script>

@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import ContentLoader from '../components/ContentLoader.vue';
 import * as THREE from 'three';
 
+import SceneUnavailable from '../components/SceneUnavailable.vue';
+import { reducedMotion } from '../composables/motion';
+
+const renderFailed = ref(false);
 const isLoaded = ref(false);
 const threeReady = ref(false);
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -63,7 +67,8 @@ let particles: THREE.Points;
 const mouse = new THREE.Vector2(0, 0);
 const targetCameraPos = new THREE.Vector3(0, 0, 15);
 let targetCameraZ = 15;
-const raycaster = new THREE.Raycaster();
+const mouse3D = new THREE.Vector3();
+const scratch = new THREE.Vector3();
 const clock = new THREE.Clock();
 
 // Shaders
@@ -377,14 +382,12 @@ const onWindowResize = () => {
 };
 
 const animate = () => {
-  animationId = requestAnimationFrame(animate);
 
   if (!threeReady.value) {
     threeReady.value = true;
   }
 
   const time = clock.getElapsedTime();
-  const delta = clock.getDelta();
 
   // Interaction Logic (Hold to reveal)
   if (isHolding) {
@@ -409,10 +412,10 @@ const animate = () => {
 
   // Update Core Shader
   if (coreMaterial) {
-    coreMaterial.uniforms.time.value = time;
+    coreMaterial.uniforms.time!.value = time;
     // Smoothed intensity based on hold
-    const currentIntensity = coreMaterial.uniforms.intensity.value;
-    coreMaterial.uniforms.intensity.value += (holdValue - currentIntensity) * 0.1;
+    const currentIntensity = coreMaterial.uniforms.intensity!.value;
+    coreMaterial.uniforms.intensity!.value += (holdValue - currentIntensity) * 0.1;
     
     // Increase bloom based on hold
     bloomPass.strength = 1.5 + holdValue * 3.0;
@@ -431,29 +434,29 @@ const animate = () => {
     frag.mesh.rotation.z += frag.randZ;
     
     // Expand the moon crust outwards as logic breaks down (holdValue)
-    const targetPos = frag.basePos.clone().multiplyScalar(1.0 + holdValue * 0.5);
+    const targetPos = scratch.copy(frag.basePos).multiplyScalar(1.0 + holdValue * 0.5);
     frag.mesh.position.lerp(targetPos, 0.1);
   });
 
   // Update Shards & Repulsion
-  shards.forEach((shard, i) => {
+  mouse3D.set(mouse.x * 10, mouse.y * 10, 0);
+  shards.forEach(shard => {
     // Base rotation
     shard.mesh.rotation.x += shard.randX;
     shard.mesh.rotation.y += shard.randY;
     
     // Repulsion logic (simulating the Chord of Form / 念)
     // Map mouse to 3D world space loosely
-    const mouse3D = new THREE.Vector3(mouse.x * 10, mouse.y * 10, 0);
     const dist = shard.mesh.position.distanceTo(mouse3D);
     
     if (dist < 4) {
       // Repel
-      const dir = shard.mesh.position.clone().sub(mouse3D).normalize();
+      const dir = scratch.subVectors(shard.mesh.position, mouse3D).normalize();
       shard.velocity.add(dir.multiplyScalar(0.02));
     }
     
     // Spring back to base position
-    const spring = shard.basePos.clone().sub(shard.mesh.position).multiplyScalar(0.01);
+    const spring = scratch.subVectors(shard.basePos, shard.mesh.position).multiplyScalar(0.01);
     shard.velocity.add(spring);
     
     // Apply velocity & dampening
@@ -474,12 +477,21 @@ const animate = () => {
 
   // Render via Composer
   composer.render();
+  animationId = requestAnimationFrame(animate);
 };
 
 onMounted(() => {
-  initThree();
+  try {
+    initThree();
+    renderer.domElement.addEventListener('webglcontextlost', stopScene);
+  } catch (error) {
+    console.warn('Unable to start 3D scene', error);
+    stopScene();
+    return;
+  }
   
   scrambleInterval = setInterval(() => {
+    if (document.hidden || reducedMotion.value) return;
     const intensityFactor = 0.4;
     garbledProject.value = scramble('Project: Age of Shattered Light', intensityFactor * 0.9);
     garbledLog.value = scramble('Interaction Log // High-Dimensional Observation', intensityFactor * 1.1);
@@ -491,7 +503,12 @@ onMounted(() => {
   }, 120);
 });
 
-onUnmounted(() => {
+function stopScene() {
+  renderFailed.value = true;
+  detachControls();
+}
+
+function detachControls() {
   if (scrambleInterval) clearInterval(scrambleInterval);
   cancelAnimationFrame(animationId);
   window.removeEventListener('resize', onWindowResize);
@@ -502,11 +519,12 @@ onUnmounted(() => {
   window.removeEventListener('wheel', handleWheel);
   window.removeEventListener('touchstart', handleMouseDown);
   window.removeEventListener('touchend', handleMouseUp);
-  
-  if (renderer && canvasContainer.value) {
-    canvasContainer.value.removeChild(renderer.domElement);
-    renderer.dispose();
-  }
+}
+
+onUnmounted(() => {
+  detachControls();
+  renderer?.domElement.removeEventListener('webglcontextlost', stopScene);
+  renderer?.domElement.remove();
   
   // Clean memory
   scene?.traverse((object) => {
@@ -520,12 +538,15 @@ onUnmounted(() => {
     }
   });
   
+  composer?.passes.forEach(pass => pass.dispose());
   composer?.dispose();
+  renderer?.dispose();
 });
 </script>
 
 <template>
-  <div class="worldview-container relative w-full h-screen overflow-hidden bg-[#030305] text-white selection:bg-white selection:text-black">
+  <SceneUnavailable v-if="renderFailed" />
+  <div v-else class="worldview-container relative w-full h-screen overflow-hidden bg-[#030305] text-white selection:bg-white selection:text-black">
     
     <div v-if="!isLoaded" class="absolute inset-0 z-[100] flex flex-col justify-center items-center bg-[#030305]">
       <ContentLoader :ready="threeReady" @complete="isLoaded = true" />

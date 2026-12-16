@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue';
+import { ref, onActivated, onDeactivated, computed } from 'vue';
 
 const now = ref(new Date());
 let timer: number | null = null;
@@ -11,7 +11,7 @@ const updateTime = () => {
 
 const startTimer = () => {
     if (timer !== null) return;
-    timer = window.setInterval(updateTime, 65);
+    timer = window.setInterval(updateTime, 100);
 };
 
 const stopTimer = () => {
@@ -45,12 +45,13 @@ const progress = computed(() => {
     return (ms / 60000) * 100;
 });
 
-onMounted(() => {
+onActivated(() => {
+    updateTime();
     startTimer();
     document.addEventListener('visibilitychange', handleVisibilityChange);
 });
 
-onUnmounted(() => {
+onDeactivated(() => {
     stopTimer();
     document.removeEventListener('visibilitychange', handleVisibilityChange);
 });

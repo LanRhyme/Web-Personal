@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue';
+import { ref, onMounted, computed, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { useScrollReveal } from '../composables/useScrollReveal';
-import ContentLoader from '../components/ContentLoader.vue';
 
-const isLoaded = ref(false);
 
 interface Article {
   slug: string;
@@ -22,17 +20,6 @@ const loading = ref(true);
 const error = ref<string | null>(null);
 const router = useRouter();
 
-const scrollY = ref(0);
-let scrollTicking = false;
-const handleScroll = () => {
-  if (!scrollTicking) {
-    requestAnimationFrame(() => {
-      scrollY.value = window.scrollY;
-      scrollTicking = false;
-    });
-    scrollTicking = true;
-  }
-};
 
 const { setup: initScrollReveal } = useScrollReveal();
 
@@ -65,14 +52,6 @@ const formatDate = (dateStr: string) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
-const getImageUrl = (path: string, slug?: string) => {
-  if (!path) return '';
-  if (path.startsWith('http')) return path;
-  if (path.startsWith('/blogs/')) return path;
-  if (slug) return `/blogs/${slug}/${path}`;
-  return path.startsWith('/') ? path : '/' + path;
-};
-
 const viewArticle = (slug: string) => {
   router.push(`/article/${slug}`);
 };
@@ -91,19 +70,9 @@ onMounted(async () => {
     console.error(e);
   } finally {
     loading.value = false;
-    nextTick(() => {
-      setTimeout(() => {
-        initScrollReveal();
-      }, 100);
-    });
+    await nextTick();
+    initScrollReveal();
   }
-  
-  window.addEventListener('scroll', handleScroll, { passive: true });
-  handleScroll();
-});
-
-onUnmounted(() => {
-  window.removeEventListener('scroll', handleScroll);
 });
 </script>
 
@@ -120,7 +89,6 @@ onUnmounted(() => {
         <!-- Parallax Background Watermark -->
         <div 
           class="absolute -top-10 md:-top-20 -left-4 md:-left-8 font-art text-[80px] md:text-[140px] leading-none opacity-[0.03] text-[var(--color-text)] pointer-events-none z-[-1] tracking-tighter whitespace-nowrap will-change-transform"
-          :style="{ transform: `translateX(${scrollY * 0.1}px)` }"
         >
           BLOG
         </div>
@@ -142,9 +110,8 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <ContentLoader v-if="!isLoaded" :ready="!loading" @complete="isLoaded = true" />
-
-      <div v-show="isLoaded" class="transition-opacity duration-700" :class="{ 'opacity-0': !isLoaded, 'opacity-100': isLoaded }">
+      <div v-if="loading" role="status" class="py-12 text-center">正在载入文章…</div>
+      <div v-else>
         <div v-if="error" class="cyber-glass text-center py-20 text-red-400 font-mono flex flex-col items-center gap-4">
           <i class="fas fa-exclamation-triangle text-3xl"></i>
           <span>{{ error }}</span>
@@ -164,7 +131,7 @@ onUnmounted(() => {
             <div class="flex-grow h-[1px] bg-[var(--color-border)] opacity-50 relative">
                <div class="absolute top-0 right-0 w-1/4 h-full bg-gradient-to-l from-[var(--color-brand)] to-transparent opacity-30"></div>
             </div>
-            <span class="border border-[var(--color-brand)] bg-[var(--color-brand)]/10 px-3 py-1 font-bold shadow-[0_0_10px_rgba(255,255,255,0.1)]">VOL: {{ groupedArticles.groups[year].length }}</span>
+            <span class="border border-[var(--color-brand)] bg-[var(--color-brand)]/10 px-3 py-1 font-bold shadow-[0_0_10px_rgba(255,255,255,0.1)]">VOL: {{ groupedArticles.groups[year]?.length }}</span>
           </div>
 
           <div class="flex flex-col gap-3 md:gap-4 stagger-children">

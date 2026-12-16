@@ -3,6 +3,10 @@ import { ref, onMounted, onUnmounted } from 'vue';
 import ContentLoader from '../components/ContentLoader.vue';
 import * as THREE from 'three';
 
+import SceneUnavailable from '../components/SceneUnavailable.vue';
+import { reducedMotion } from '../composables/motion';
+
+const renderFailed = ref(false);
 const isLoaded = ref(false);
 const threeReady = ref(false);
 
@@ -474,15 +478,14 @@ const handleMouseMove = (e: MouseEvent) => {
   mouse.y = e.clientY;
 };
 
-let pulseValue = 0;
 
 const handleRightClick = (e: MouseEvent) => {
   e.preventDefault();
-  pulseValue = 1.0;
   blastTriggered.value = true;
   setTimeout(() => blastTriggered.value = false, 500);
 };
 
+let plane: THREE.Mesh;
 const initThree = () => {
   if (!canvasContainer.value) return;
 
@@ -505,7 +508,7 @@ const initThree = () => {
     }
   });
 
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  plane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   scene.add(plane);
 
   window.addEventListener('resize', onWindowResize);
@@ -518,11 +521,10 @@ const initThree = () => {
 const onWindowResize = () => {
   if (!renderer || !material) return;
   renderer.setSize(window.innerWidth, window.innerHeight);
-  material.uniforms.iResolution.value.set(window.innerWidth, window.innerHeight);
+  material.uniforms.iResolution!.value.set(window.innerWidth, window.innerHeight);
 };
 
 const animate = () => {
-  animationId = requestAnimationFrame(animate);
   
   if (!threeReady.value) {
     threeReady.value = true;
@@ -531,16 +533,25 @@ const animate = () => {
   const time = clock.getElapsedTime();
 
   if (material) {
-    material.uniforms.iTime.value = time;
+    material.uniforms.iTime!.value = time;
   }
 
   renderer.render(scene, camera);
+  animationId = requestAnimationFrame(animate);
 };
 
 onMounted(() => {
   document.body.style.overflow = 'hidden';
-  initThree();
+  try {
+    initThree();
+    renderer.domElement.addEventListener('webglcontextlost', stopScene);
+  } catch (error) {
+    console.warn('Unable to start 3D scene', error);
+    stopScene();
+    return;
+  }
   scrambleInterval = setInterval(() => {
+    if (document.hidden || reducedMotion.value) return;
     const intensityFactor = 0.4;
     garbledProject.value = scramble('LOCAL_GROUP // ITERATOR_TRANSIT', intensityFactor * 0.9);
     garbledLog.value = scramble('Sub-Regional Conveyance System', intensityFactor * 1.1);
@@ -551,23 +562,33 @@ onMounted(() => {
   }, 120);
 });
 
-onUnmounted(() => {
-  document.body.style.overflow = '';
+function stopScene() {
+  renderFailed.value = true;
+  detachControls();
+}
+
+function detachControls() {
   if (scrambleInterval) clearInterval(scrambleInterval);
   cancelAnimationFrame(animationId);
   window.removeEventListener('resize', onWindowResize);
   window.removeEventListener('mousemove', handleMouseMove);
   window.removeEventListener('contextmenu', handleRightClick);
-  
-  if (renderer && canvasContainer.value) {
-    canvasContainer.value.removeChild(renderer.domElement);
-    renderer.dispose();
-  }
+}
+
+onUnmounted(() => {
+  detachControls();
+  document.body.style.overflow = '';
+  renderer?.domElement.removeEventListener('webglcontextlost', stopScene);
+  renderer?.domElement.remove();
+  plane?.geometry.dispose();
+  material?.dispose();
+  renderer?.dispose();
 });
 </script>
 
 <template>
-  <div class="worldview-container relative w-full h-screen overflow-hidden bg-[#010102] text-white selection:bg-cyan-500 selection:text-black">
+  <SceneUnavailable v-if="renderFailed" />
+  <div v-else class="worldview-container relative w-full h-screen overflow-hidden bg-[#010102] text-white selection:bg-cyan-500 selection:text-black">
     
     <div v-if="!isLoaded" class="absolute inset-0 z-[100] flex flex-col justify-center items-center bg-[#010102]">
       <ContentLoader :ready="threeReady" @complete="isLoaded = true" />

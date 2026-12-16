@@ -3,40 +3,32 @@ import NavBar from './components/NavBar.vue';
 import Footer from './components/Footer.vue';
 import { defineAsyncComponent } from 'vue';
 const Background3D = defineAsyncComponent(() => import('./components/Background3D.vue'));
+import { reducedMotion, toggleMotion } from './composables/motion';
 import GlobalRain from './components/GlobalRain.vue';
 import CycleIndicator from './components/CycleIndicator.vue';
-import Preloader from './components/Preloader.vue';
+
 import { onMounted, onUnmounted, ref, computed, watch } from 'vue';
-import { useRouter, useRoute } from 'vue-router';
+import { useRoute } from 'vue-router';
 import Lenis from 'lenis';
+
 import asciiAvatarData from './data/avatar-ascii.json';
 import { useARGState } from './composables/useARGState';
 import { useRainCycle } from './composables/useRainCycle';
 import { argDialogues } from './data/arg-dialogues';
 
-const isLoaded = ref(false);
+const fallback = ref(false);
+// Explicitly switching FX back on gives WebGL a fresh attempt.
+watch(reducedMotion, reduced => {
+  if (!reduced) fallback.value = false;
+});
 const showEpilepsyWarning = ref(false);
-const router = useRouter();
 const route = useRoute();
-const { isLocked } = useRainCycle();
+const { away } = useRainCycle();
 const { initTheme, themeUnlocked, themeActive, toggleTheme, argStarted, petDark, startARG, hasKey, terminalUnlocked } = useARGState();
 const argTriggerCount = ref(0);
 
 const asciiAvatar = ref(asciiAvatarData?.ascii || '');
 const showAsciiOverlay = ref(false);
-
-const handlePreloaderComplete = () => {
-  isLoaded.value = true;
-  // Show photosensitive epilepsy warning on top of homepage/site content for 5 seconds only on the first visit of the session
-  const hasShown = sessionStorage.getItem('has_shown_epilepsy_warning');
-  if (!hasShown) {
-    showEpilepsyWarning.value = true;
-    sessionStorage.setItem('has_shown_epilepsy_warning', 'true');
-    setTimeout(() => {
-      showEpilepsyWarning.value = false;
-    }, 2000);
-  }
-};
 
 const isAdmin = computed(() => route.path.startsWith('/admin'));
 const isWorldview = computed(() => route.path === '/worldview/core' || route.path === '/worldview/cloud');
@@ -62,13 +54,12 @@ let targetH = 24;
 let frameW = 24;
 let frameH = 24;
 
-let scrollProgress = 0;
+let lastPercent = -1;
 const scrollBarRef = ref<HTMLElement | null>(null);
 const scrollTextRef = ref<HTMLElement | null>(null);
 
 const isHovering = ref(false);
 const isClicking = ref(false);
-let hoveredElement: HTMLElement | null = null;
 
 // --- Brutalist AI Companion (LanPet Refactor) ---
 const petState = ref<'idle' | 'happy' | 'working' | 'active'>('idle');
@@ -106,7 +97,7 @@ const handleKeyDown = (e: KeyboardEvent) => {
 };
 
 const triggerRedAlert = () => {
-  if (isRedAlert.value) return;
+  if (reducedMotion.value || isRedAlert.value) return;
   isRedAlert.value = true;
   document.documentElement.classList.add('red-alert');
   petTalking('WARNING! UNAUTHORIZED ACCESS DETECTED!');
@@ -154,7 +145,6 @@ const renderCursor = () => {
 
     if (isInside) {
       isHovering.value = true;
-      hoveredElement = hoverEl;
       const centerX = rect.left + rect.width / 2;
       const centerY = rect.top + rect.height / 2;
       
@@ -168,7 +158,6 @@ const renderCursor = () => {
       targetH = rect.height + 16;
     } else {
       isHovering.value = false;
-      hoveredElement = null;
       lastHoveredElement = null;
       lastHoveredRect = null;
       targetX = mouseX;
@@ -178,7 +167,6 @@ const renderCursor = () => {
     }
   } else {
     isHovering.value = false;
-    hoveredElement = null;
     lastHoveredElement = null;
     lastHoveredRect = null;
     targetX = mouseX;
@@ -216,10 +204,9 @@ const renderCursor = () => {
     return;
   }
 
-  // 光标已经贴合目标、且没有悬停吸附时停下 rAF：
+  // 光标贴合目标后停止 rAF。
   // 鼠标静止时没必要继续每帧写 style（省电、省主线程）
   const settled =
-    !currentClickableEl &&
     Math.abs(frameX - targetX) < 0.05 &&
     Math.abs(frameY - targetY) < 0.05 &&
     Math.abs(frameW - targetW) < 0.05 &&
@@ -233,9 +220,12 @@ const renderCursor = () => {
   animationFrameId = requestAnimationFrame(renderCursor);
 };
 
+const cursorVisible = ref(false);
 let isCoarsePointer = false;
 
 const updateMouse = (e: MouseEvent) => {
+  if (reducedMotion.value || isCoarsePointer || isAdmin.value) return;
+  cursorVisible.value = true;
   rawMouseX = e.clientX;
   rawMouseY = e.clientY;
   // 静止时光标动画会自行停下，这里负责重新唤醒
@@ -287,7 +277,8 @@ const routeDialogues = [
 const getRandomText = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)];
 
 let petTalkTimer: number | null = null;
-const petTalking = (text: string) => {
+const petTalking = (text?: string) => {
+  if (!text) return;
   bubbleText.value = text;
   if (petTalkTimer) clearTimeout(petTalkTimer);
   petTalkTimer = window.setTimeout(() => {
@@ -302,19 +293,19 @@ const getArgHint = (): string | null => {
   if (!argStarted.value) return null;
   
   if (route.path === '/' && !hasKey('BREATH_WHITE')) {
-    return argDialogues.fragment1_hint[Math.floor(Math.random() * argDialogues.fragment1_hint.length)];
+    return argDialogues.fragment1_hint[Math.floor(Math.random() * argDialogues.fragment1_hint.length)] ?? null;
   }
   if (route.path === '/projects' && !hasKey('CHORD_PATTERN')) {
-    return argDialogues.fragment2_hint[Math.floor(Math.random() * argDialogues.fragment2_hint.length)];
+    return argDialogues.fragment2_hint[Math.floor(Math.random() * argDialogues.fragment2_hint.length)] ?? null;
   }
   if (route.path === '/games' && !hasKey('SOS_ECHO')) {
-    return argDialogues.fragment3_hint[Math.floor(Math.random() * argDialogues.fragment3_hint.length)];
+    return argDialogues.fragment3_hint[Math.floor(Math.random() * argDialogues.fragment3_hint.length)] ?? null;
   }
   if (hasKey('BREATH_WHITE') && hasKey('CHORD_PATTERN') && hasKey('SOS_ECHO') && !hasKey('VOID_RESONANCE')) {
     return '检测到机密终端存在虚空阻断，我们需要引导虚空共鸣……试着故意进入一个不存在的网址看看？';
   }
   if (hasKey('BREATH_WHITE') && hasKey('CHORD_PATTERN') && hasKey('SOS_ECHO') && hasKey('VOID_RESONANCE') && !terminalUnlocked.value) {
-    return argDialogues.phase2_hint[0];
+    return argDialogues.phase2_hint[0] ?? null;
   }
   return null;
 };
@@ -415,6 +406,7 @@ const endLongPress = () => {
 };
 
 watch(() => route.path, (newPath) => {
+  handleMouseLeave();
   // ARG hint priority
   if (argStarted.value) {
     const hint = getArgHint();
@@ -436,17 +428,24 @@ watch(() => route.path, (newPath) => {
     petTalking('我回来啦！(＾▽＾)');
   }
   
-  // Auto-lock rain cycle on non-home pages
-  if (newPath !== '/') {
-    isLocked.value = true;
-  } else {
-    isLocked.value = false;
-  }
 });
 
+const updateProgress = () => {
+  if (window.scrollY > 40) showEpilepsyWarning.value = false;
+  const progress = Math.min(1, Math.max(0, window.scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)));
+  if (scrollBarRef.value) scrollBarRef.value.style.transform = `scaleY(${progress})`;
+  const percent = Math.round(progress * 100);
+  if (scrollTextRef.value && percent !== lastPercent) {
+    scrollTextRef.value.textContent = `${percent}%`;
+    lastPercent = percent;
+  }
+  lastHoveredRect = null;
+  if (currentClickableEl && !animationFrameId && !reducedMotion.value) animationFrameId = requestAnimationFrame(renderCursor);
+};
+
 const handleMouseLeave = () => {
+  cursorVisible.value = false;
   isHovering.value = false;
-  hoveredElement = null;
   lastHoveredElement = null;
   lastHoveredRect = null;
   currentClickableEl = null;
@@ -456,25 +455,45 @@ let idleTimer: number | null = null;
 
 onMounted(() => {
   initTheme();
-  // Guaranteed render fallback
-  setTimeout(() => {
-    isLoaded.value = true;
-  }, 2500);
-
-  document.addEventListener('contextmenu', (e: MouseEvent) => {
-    if (!import.meta.env.DEV) {
-      e.preventDefault();
+  try {
+    if (!sessionStorage.getItem('has_shown_epilepsy_warning') && !reducedMotion.value) {
+      showEpilepsyWarning.value = true;
+      sessionStorage.setItem('has_shown_epilepsy_warning', 'true');
     }
-  });
+  } catch { showEpilepsyWarning.value = !reducedMotion.value; }
+  if (showEpilepsyWarning.value) window.setTimeout(() => showEpilepsyWarning.value = false, 5000);
+  // Keep the browser in charge of touch scrolling and nested scroll areas.
+  const finePointer = matchMedia('(pointer: fine)');
+  const desktop = ref(finePointer.matches);
+  const updatePointer = () => { desktop.value = finePointer.matches; };
+  finePointer.addEventListener('change', updatePointer);
+  onUnmounted(() => finePointer.removeEventListener('change', updatePointer));
+  watch([desktop, reducedMotion, () => route.path], ([fine, reduce, path], _, cleanup) => {
+    if (!fine || reduce || path.startsWith('/worldview') || path.startsWith('/admin')) return;
+    const lenis = new Lenis({
+      lerp: .14,
+      autoRaf: true,
+      allowNestedScroll: true,
+      virtualScroll: ({ event }) => !event.defaultPrevented && document.body.style.overflow !== 'hidden'
+    });
+    cleanup(() => lenis.destroy());
+  }, { immediate:true });
+  window.addEventListener('scroll', updateProgress, { passive:true });
+  window.addEventListener('resize', updateProgress);
+  watch(() => route.path, path => {
+    away.value = path !== '/';
+    window.scrollTo({ top:0, behavior:'instant' });
+    updateProgress();
+  }, { immediate:true });
 
   document.addEventListener('mousemove', updateMouse);
   document.addEventListener('mouseleave', handleMouseLeave);
   document.addEventListener('mousedown', (e: MouseEvent) => {
     isClicking.value = true;
-    addClickRipple(e.clientX, e.clientY);
+    if (!reducedMotion.value) addClickRipple(e.clientX, e.clientY);
   });
   document.addEventListener('mouseup', () => isClicking.value = false);
-  document.addEventListener('contextmenu', (e) => e.preventDefault());
+
   document.addEventListener('keydown', handleKeyDown);
 
   // --- Page Title Easter Egg ---
@@ -490,32 +509,6 @@ onMounted(() => {
     }
   });
 
-  const lenis = new Lenis({
-    autoRaf: true,
-    duration: 1.5,
-    easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t))
-  });
-  
-  watch(() => route.path, (newPath) => {
-    if (newPath === '/worldview') {
-      lenis.stop();
-    } else {
-      lenis.start();
-    }
-    lenis.scrollTo(0, { immediate: true });
-  }, { immediate: true });
-  
-  lenis.on('scroll', (e: any) => {
-    scrollProgress = e.progress;
-    if (scrollBarRef.value) {
-      scrollBarRef.value.style.height = `${scrollProgress * 100}%`;
-    }
-    if (scrollTextRef.value) {
-      scrollTextRef.value.textContent = `${Math.round(scrollProgress * 100)}%`;
-    }
-    lastHoveredRect = null;
-  });
-  
   rawMouseX = window.innerWidth / 2;
   rawMouseY = window.innerHeight / 2;
   mouseX = window.innerWidth / 2;
@@ -564,10 +557,6 @@ onMounted(() => {
   };
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
-  setTimeout(() => {
-    petTalking('你好呀主人！ヾ(•ω•`)o');
-  }, 1500);
-
   idleTimer = window.setInterval(() => {
     if (petState.value === 'idle' && !bubbleText.value && Math.random() > 0.4 && !document.hidden) {
       petTalking(getRandomText(idleDialogues));
@@ -579,6 +568,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('scroll', updateProgress);
+  window.removeEventListener('resize', updateProgress);
   document.removeEventListener('mousemove', updateMouse);
   document.removeEventListener('mouseleave', handleMouseLeave);
   document.removeEventListener('keydown', handleKeyDown);
@@ -592,39 +583,22 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Preloader v-if="!isAdmin" @complete="handlePreloaderComplete" />
-  
-  <!-- Global Photosensitive Epilepsy Warning Overlay (Shows for 2s after entering the site, or click to dismiss) -->
   <transition name="warning-fade">
-    <div 
-      v-if="showEpilepsyWarning && !isAdmin" 
-      @click="showEpilepsyWarning = false"
-      class="fixed inset-0 z-[99999] bg-[#09090b]/95 flex flex-col justify-center items-center select-none font-mono cursor-pointer"
-    >
-      <div class="text-[6vw] font-black tracking-[0.2em] text-white uppercase text-center leading-none animate-pulse mb-8">
-        [ 警告 // WARNING ]
-      </div>
-      <div class="text-[2.6vw] font-bold tracking-[0.2em] text-white text-center max-w-[85%] leading-relaxed">
-        光敏性癫痫警告：本网站包含高频闪烁及强烈的屏幕抖动特效，光敏性癫痫患者请谨慎浏览
-      </div>
-      <div class="text-[1.2vw] font-bold tracking-[0.3em] text-white text-center mt-6 max-w-[85%] uppercase leading-relaxed opacity-70">
-        PHOTOSENSITIVE EPILEPSY WARNING: THIS SITE CONTAINS FLASHING LIGHTS AND INTENSE MOTION/SHAKING EFFECTS. VIEW WITH CAUTION.
-      </div>
-      <div class="mt-8 text-[12px] tracking-[0.3em] text-white/50 border border-white/20 px-4 py-2 hover:border-white/60 hover:text-white transition-colors">
-        [ 点击任意处进入 // CLICK ANYWHERE TO ENTER ]
-      </div>
-    </div>
+    <aside v-if="showEpilepsyWarning && !isAdmin && !reducedMotion" class="motion-warning font-mono" role="status">
+      <span>[ WARNING ] FLASHING LIGHTS / SCREEN SHAKE</span>
+      <button @click="toggleMotion(); showEpilepsyWarning = false">FX.OFF</button>
+      <button @click="showEpilepsyWarning = false" aria-label="Dismiss warning">×</button>
+    </aside>
   </transition>
-
-  <div class="app-root relative" :class="{ 'is-loaded': isLoaded || isAdmin }">
+  <div class="app-root relative" :class="{ 'tracking-cursor': cursorVisible && !isAdmin && !reducedMotion }">
     <!-- Custom Fluid Cursor (Square Framing style) -->
-    <div v-if="!isAdmin" class="custom-cursor-wrapper hidden md:block">
+    <div v-if="!isAdmin && !reducedMotion" v-show="cursorVisible" class="custom-cursor-wrapper hidden md:block">
       <div ref="cursorDotRef" class="cursor-dot" :class="{ 'hovering': isHovering, 'clicking': isClicking }"></div>
       <div ref="cursorFrameRef" class="cursor-frame" :class="{ 'hovering': isHovering, 'clicking': isClicking }"></div>
     </div>
 
     <!-- Rain World Cycle Indicator (Left Side on Desktop, Bottom on Mobile) -->
-    <div class="fixed z-50 pointer-events-auto bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 translate-y-0 top-auto scale-90 md:scale-100 md:bottom-auto md:left-8 md:top-1/2 md:-translate-y-1/2 md:translate-x-0">
+    <div v-if="!isAdmin && !isWorldview && !reducedMotion" class="fixed z-50 pointer-events-auto bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 translate-y-0 top-auto scale-90 md:scale-100 md:bottom-auto md:left-8 md:top-1/2 md:-translate-y-1/2 md:translate-x-0">
       <CycleIndicator v-if="!isAdmin" />
     </div>
 
@@ -710,13 +684,15 @@ onUnmounted(() => {
     </div>
 
     <!-- 3D Fluid Geometry Background -->
-    <Background3D />
+    <div v-if="!isAdmin && !isWorldview" aria-hidden="true" class="void-sky fixed inset-0 pointer-events-none">
+      <Background3D v-if="!reducedMotion && !fallback" @fallback="fallback = true" />
+    </div>
 
     <!-- Minimalist HUD Corner Accents & Scroll Tracker -->
     <div v-if="!isAdmin && !isWorldview" class="fixed top-0 left-0 w-full h-full pointer-events-none z-20">
       <!-- Scroll Progress Tracker -->
       <div class="absolute top-[30%] right-[2%] w-[1px] h-[40%] bg-[var(--color-border)] opacity-30">
-        <div ref="scrollBarRef" class="w-[2px] bg-[var(--color-brand)] -ml-[0.5px] transition-all duration-75 shadow-[0_0_8px_var(--color-brand)]" style="height: 0%"></div>
+        <div ref="scrollBarRef" class="w-[2px] h-full origin-top bg-[var(--color-brand)] -ml-[0.5px] shadow-[0_0_8px_var(--color-brand)]" style="transform:scaleY(0)"></div>
         <div ref="scrollTextRef" class="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[8px] font-mono text-[var(--color-text-dim)] tracking-widest">0%</div>
       </div>
 
@@ -727,14 +703,14 @@ onUnmounted(() => {
     </div>
 
       <!-- Main Content Wrapper (shake target - fixed elements stay outside) -->
-      <div class="shake-container relative z-10 min-h-screen flex flex-col w-full font-mono text-[var(--color-text)]">
+      <div class="shake-container overflow-x-clip relative z-10 min-h-screen flex flex-col w-full font-mono text-[var(--color-text)]">
         <NavBar v-if="!isAdmin && !isWorldview" />
       
       <!-- Theme Toggle (ARG Reward) -->
       <button 
         v-if="themeUnlocked && !isAdmin" 
         @click="toggleTheme" 
-        class="fixed top-6 right-6 z-50 text-2xl drop-shadow-[0_0_8px_currentColor] transition-all duration-500 hover:scale-110"
+        class="fixed top-24 right-6 z-50 text-2xl drop-shadow-[0_0_8px_currentColor] transition-all duration-500 hover:scale-110"
         :class="themeActive ? 'text-[var(--color-brand)]' : 'text-[var(--color-text-dim)]'"
         title="Toggle Eclipse Theme"
       >
@@ -745,7 +721,7 @@ onUnmounted(() => {
       <div :class="isWorldview ? 'fixed inset-0 z-0 bg-black w-full h-screen overflow-hidden' : 'flex-grow w-full mx-auto pt-20 md:pt-28 pb-24 md:pb-12'">
         <router-view v-slot="{ Component, route }">
           <transition name="page" mode="out-in">
-            <keep-alive :max="5">
+            <keep-alive include="Home">
               <component :is="Component" :key="route.name || route.path" />
             </keep-alive>
           </transition>
@@ -757,7 +733,7 @@ onUnmounted(() => {
   </div>
 
   <!-- Rain World Global Heavy Rain -->
-  <GlobalRain />
+  <GlobalRain v-if="!reducedMotion && !isAdmin && !isWorldview && route.path === '/'" />
 </template>
 
 <style>
@@ -772,6 +748,18 @@ onUnmounted(() => {
   filter: blur(8px);
 }
 
+.void-sky {background: #050608 url('/img/void-desktop.webp') center / cover no-repeat}
+@media (max-aspect-ratio: 3/4) {
+  .void-sky {background-image:url('/img/void-mobile.webp')}
+}
+.motion-warning {
+  position:fixed;top:120px;left:50%;translate:-50% 0;z-index:99999;
+  background:#09090be0;border:1px solid var(--color-border);display:flex;
+  gap:12px;align-items:center;white-space:nowrap;font-size:12px;padding:0 12px;
+}
+.motion-warning button {color:var(--color-brand);min-height:38px}
+body.menu-open .motion-warning {display:none}
+@media(max-width:899px){.motion-warning {top:40px;font-size:clamp(8px,2.5vw,10px);gap:8px;padding:0 8px}}
 .app-root {
   opacity: 1;
   width: 100%;
@@ -851,7 +839,7 @@ onUnmounted(() => {
   .bubble-text {
     text-align: right;
   }
-  body.menu-open .lanpet-container {
+  :global(body.menu-open) .lanpet-container {
     opacity: 1;
     pointer-events: auto;
     transform: translateY(0) scale(1);

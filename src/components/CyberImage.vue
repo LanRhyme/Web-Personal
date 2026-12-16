@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
+import { ref, watch } from 'vue';
 
 const props = withDefaults(defineProps<{
   src: string;
@@ -23,19 +23,6 @@ const props = withDefaults(defineProps<{
 const isLoaded = ref(false);
 const hasError = ref(false);
 
-const checkCached = () => {
-  if (!props.src) {
-    hasError.value = true;
-    return;
-  }
-  const img = new Image();
-  img.src = props.src;
-  if (img.complete && img.naturalWidth > 0) {
-    isLoaded.value = true;
-    hasError.value = false;
-  }
-};
-
 const onLoad = () => {
   isLoaded.value = true;
   hasError.value = false;
@@ -48,13 +35,8 @@ const onError = () => {
 
 watch(() => props.src, () => {
   isLoaded.value = false;
-  hasError.value = false;
-  checkCached();
-});
-
-onMounted(() => {
-  checkCached();
-});
+  hasError.value = !props.src;
+}, { immediate: true });
 </script>
 
 <template>
@@ -94,13 +76,14 @@ onMounted(() => {
     <!-- Actual Image -->
     <img 
       v-if="props.src"
-      :src="props.src" 
+      :key="props.src"
+      :src="props.src"
       :alt="props.alt" 
       :loading="props.loading" 
       :decoding="props.decoding"
       @load="onLoad" 
       @error="onError"
-      class="w-full h-full object-cover will-change-transform transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+      class="w-full h-full object-cover transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
       :class="[
         props.imgClass,
         isLoaded ? 'opacity-100' : 'opacity-0'
